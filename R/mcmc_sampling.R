@@ -169,7 +169,7 @@ tfr.mcmc.sampling <- function(mcmc, thin=1, start.iter=2, verbose=FALSE, verbose
         delta4.0.squared <- delta4_0^2
         Triangle_c4_transformed <- 
                         log(pmax(mcenv$Triangle_c4[id_DL] - Triangle_c4.low, 1e-10)/
-                                        (Triangle_c4.up-mcenv$Triangle_c4[id_DL])) 
+                                        pmax(Triangle_c4.up-mcenv$Triangle_c4[id_DL], 1e-10)) # guard against Inf if Triangle_c4 hits the upper bound
         mcenv$Triangle4 <- rnorm(1, mean = (sum(Triangle_c4_transformed)/(delta4.squared) + 
         										Triangle4_0/delta4.0.squared)/
                                                   (1/delta4.0.squared + nr_DL/(delta4.squared)),
