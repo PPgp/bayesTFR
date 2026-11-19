@@ -16,6 +16,8 @@ misalignment of distortions (eps) for countries with start of Phase II > 1
 (which could cause an error), only one country kept per year in yearly outliers, 
 and distortions of outliers being overwritten when updating TFR.
 
+Added a guard against Inf if Triangle_c4 hits the upper bound.
+
 7.4-7 (2026-09-24)
 -----
 tfr.map and write.projection.summary() can use the user-defined function 
