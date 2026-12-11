@@ -12,7 +12,7 @@ tfr3.mcmc.sampling <- function(mcmc, thin=1, start.iter=2, verbose=FALSE, verbos
   Ts <- rep(0, nr.countries)
   for(country in 1:nr.countries) {
     data <- get.observed.tfr(countries.index[country], meta$parent, 'tfr_matrix_all')
-		ardata[[country]] <- data[meta$parent$lambda_c[countries.index[country]]:meta$parent$T_end_c[countries.index[country]]]
+		ardata[[country]] <- data[get.phase3.ar.start(meta, countries.index[country]):meta$parent$T_end_c[countries.index[country]]]
 		Ts[country] <- length(ardata[[country]])
   }
   mcmc$observations <- ardata

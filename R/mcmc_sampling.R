@@ -57,7 +57,7 @@ tfr.mcmc.sampling <- function(mcmc, thin=1, start.iter=2, verbose=FALSE, verbose
       Ts <- rep(0, nr.countries)
       for(country in 1:nr.countries) {
         data <- get.observed.tfr(countries.index[country], meta, 'tfr_matrix_all')
-        ardata[[country]] <- data[meta$lambda_c[countries.index[country]]:meta$T_end_c[countries.index[country]]]
+        ardata[[country]] <- data[get.phase3.ar.start(meta, countries.index[country]):meta$T_end_c[countries.index[country]]]
         Ts[country] <- length(ardata[[country]])
       }
       mcmc$observations <- ardata
@@ -351,7 +351,7 @@ tfr.mcmc.sampling.extra <- function(mcmc, mcmc.list, countries, posterior.sample
 	    Ts <- rep(0, nr.countries)
 	    for(country in 1:nr.countries) {
 	      data <- get.observed.tfr(countries.index[country], meta, 'tfr_matrix_all')
-	      ardata[[country]] <- data[meta$lambda_c[countries.index[country]]:meta$T_end_c[countries.index[country]]]
+	      ardata[[country]] <- data[get.phase3.ar.start(meta, countries.index[country]):meta$T_end_c[countries.index[country]]]
 	      Ts[country] <- length(ardata[[country]])
 	    }
 	    mcmc$observations <- ardata

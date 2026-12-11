@@ -955,6 +955,12 @@ test.run.mcmc.simulation.with.uncertainty <- function(wpp.year = 2019, ar.order 
     stopifnot(bayesTFR:::is.momentum.phase3(m3$meta) == momentum)
     stopifnot(identical(bayesTFR:::get.momentum.weights.phase3(m3$meta), momentum.weights))
     stopifnot(all(tfr3.parameter.names(meta = m3$meta) %in% colnames(get.tfr3.parameter.traces(m3$mcmc.list))))
+    if(ar.order > 1) { # Phase III data start with the last Phase II values
+        id3 <- m$meta$id_phase3
+        stopifnot(all(bayesTFR:::get.phase3.ar.start(m$meta, id3) == m$meta$lambda_c[id3] - ar.order + 1))
+        stopifnot(all(sapply(m$mcmc.list[[1]]$observations, length) == m$meta$T_end_c[id3] - m$meta$lambda_c[id3] + ar.order))
+        stopifnot(all(m$meta$T_end_c[id3] - m$meta$lambda_c[id3] >= 1))
+    }
     test.ok(test.name)
     
     # run prediction
@@ -1281,6 +1287,18 @@ test.momentum.lag.phase3.errors <- function(weights = NULL) {
         stopifnot(all.equal(bayesTFR:::get.eps.phase3.year(mcmc, year.ind, par3, 1:2, prop, year.ind + 1 - k),
                             c(expected(tfr.k[,1], 1.2, 0.9, 0.3, year.ind), expected(tfr.k[,2], 1.4, 0.95, 0.5, year.ind))))
     }
+    # with the last Phase II values as lags, every Phase III transition is modeled
+    mcmc$meta$phase3.ar.start <- bayesTFR:::compute.phase3.ar.start(meta$lambda_c, p, tfr = tfr)
+    stopifnot(all(mcmc$meta$phase3.ar.start == lambda - L))
+    eps <- bayesTFR:::get.eps.phase3(mcmc, 1, idx)
+    stopifnot(all.equal(eps, expected(tfr[,1], 1.2, 0.9, 0.3, idx)))
+    stopifnot(identical(bayesTFR:::get.ar.phase3.countries(mcmc, lambda, 1:2), 1:2))
+    stopifnot(identical(bayesTFR:::get.phase3.observations(mcmc$meta, 2, T_end = Tn), tfr[(lambda - L):Tn, 2]))
+    # the start is moved forward if a lag is missing
+    tfr.na <- tfr; tfr.na[lambda - 2, 1] <- NA
+    stopifnot(all(bayesTFR:::compute.phase3.ar.start(meta$lambda_c, p, tfr = tfr.na) == c(lambda - 1, lambda - L)))
+    stopifnot(all(bayesTFR:::compute.phase3.ar.start(meta$lambda_c, p, phase2.lags = FALSE) == lambda))
+    stopifnot(all(bayesTFR:::compute.phase3.ar.start(c(2, 10), p) == c(1, 10 - L)))
     test.ok(test.name)
 }
 
@@ -1299,10 +1317,14 @@ test.run.ar2.phase3.simulation <- function(wpp.year = 2019, momentum = FALSE, mo
     stopifnot(bayesTFR:::get.ar.order.phase3(m3$meta) == ar.order)
     stopifnot(m3$mcmc.list[[1]]$finished.iter == 20)
     stopifnot(bayesTFR:::tfr.set.identical(m3, get.tfr3.mcmc(sim.dir), include.output.dir=FALSE))
-    # countries need at least ar.order + 1 Phase III observations
+    # the first Phase III transitions are conditioned on the last Phase II values: 
+    # all countries with at least two Phase III observations are included
     stopifnot(m3$meta$nr.countries > 0)
-    stopifnot(all(m$meta$T_end_c[m3$meta$id_phase3] - m$meta$lambda_c[m3$meta$id_phase3] >= ar.order))
-    stopifnot(m3$meta$nr.countries < sum(m$meta$lambda_c < m$meta$T_end_c))
+    nrest <- 1:get.nrest.countries(m$meta)
+    stopifnot(m3$meta$nr.countries == sum(m$meta$lambda_c[nrest] < m$meta$T_end_c[nrest]))
+    id3 <- m3$meta$id_phase3
+    stopifnot(all(m3$meta$phase3.ar.start[id3] == m$meta$lambda_c[id3] - ar.order + 1))
+    stopifnot(all(sapply(m3$mcmc.list[[1]]$observations, length) == m$meta$T_end_c[id3] - m$meta$lambda_c[id3] + ar.order))
     traces <- get.tfr3.parameter.traces(m3$mcmc.list, burnin=5)
     stopifnot(all(c(ar.pars, paste0('sigma.', ar.pars)) %in% colnames(traces)))
     stopifnot(all(traces[,ar.pars[1]] >= 0 & traces[,ar.pars[1]] <= 1))
@@ -1325,6 +1347,17 @@ test.run.ar2.phase3.simulation <- function(wpp.year = 2019, momentum = FALSE, mo
     stopifnot(!any(is.na(pred$quantiles[m3$meta$id_phase3,,])))
     pred <- tfr.predict(m, burnin=0, burnin3=5, use.correlation=TRUE, verbose=FALSE, replace.output=TRUE)
     stopifnot(!any(is.na(pred$quantiles[m3$meta$id_phase3,,])))
+    test.ok(test.name)
+    
+    test.name <- paste0('running Phase III MCMC with AR(', ar.order, ') conditioned on the first Phase III observations')
+    start.test(test.name, wpp.year)
+    m3 <- run.tfr3.mcmc(sim.dir=sim.dir, iter=10, thin=1, nr.chains=1, ar.order=2, momentum=momentum, momentum.lag=momentum.lag,
+                        momentum.weights=momentum.weights, phase2.lags=FALSE, replace.output=TRUE)
+    # countries need at least ar.order + 1 Phase III observations
+    stopifnot(m3$meta$nr.countries > 0)
+    stopifnot(all(m$meta$T_end_c[m3$meta$id_phase3] - m$meta$lambda_c[m3$meta$id_phase3] >= ar.order))
+    stopifnot(m3$meta$nr.countries < sum(m$meta$lambda_c < m$meta$T_end_c))
+    stopifnot(all(bayesTFR:::get.phase3.ar.start(m3$meta, m3$meta$id_phase3) == m$meta$lambda_c[m3$meta$id_phase3]))
     test.ok(test.name)
     unlink(sim.dir, recursive=TRUE)
 }

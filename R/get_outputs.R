@@ -838,10 +838,48 @@ tfr3.parameter.names.cs <- function(country.code=NULL, meta = NULL) {
     return(paste(pars, '.c', country.code,sep=''))
 }
 
-get.phase3.countries.index <- function(lambda_c, T_end_c, ar.order = 1)
-    # Countries with enough Phase III observations to estimate the AR model:
-    # at least ar.order + 1, i.e. two for AR(1), three for AR(2)
-    return(which(T_end_c - lambda_c >= ar.order))
+get.phase3.countries.index <- function(lambda_c, T_end_c, ar.order = 1, ar.start = lambda_c)
+    # Countries with enough data to estimate the Phase III AR model, i.e. with at least one transition
+    # modeled by it: at least ar.order + 1 TFR values from ar.start (see get.phase3.ar.start) to T_end_c.
+    # With ar.start = lambda_c, i.e. at least ar.order + 1 Phase III observations (two for AR(1), three for AR(2)).
+    return(which(T_end_c - lambda_c >= 1 & T_end_c - ar.start >= ar.order))
+
+compute.phase3.ar.start <- function(lambda_c, ar.order = 1, tfr = NULL, phase2.lags = TRUE) {
+    # Index of the first TFR value of each country on which its Phase III AR(p) process is conditioned.
+    # With phase2.lags, the p-1 values before the start of Phase III lambda_c (last Phase II years),
+    # so that every transition from lambda_c on is modeled by the AR(p) process, as in the projections.
+    # The start is moved forward if any of these values is missing (or before the first year).
+    # Without phase2.lags, lambda_c: the process is conditioned on the first p Phase III values
+    # (behavior of versions up to 7.4-7.9105).
+    # tfr is a matrix (years x countries) with columns corresponding to lambda_c, or NULL.
+    if(ar.order == 1 || !phase2.lags) return(lambda_c)
+    start <- pmax(1, lambda_c - ar.order + 1)
+    if(!is.null(tfr)) {
+        tfr <- as.matrix(tfr)
+        for(k in 1:(ar.order - 1)) {
+            j <- lambda_c - k
+            ok <- j >= start
+            if(!any(ok)) next
+            missing <- rep(FALSE, length(j))
+            missing[ok] <- is.na(tfr[cbind(j[ok], which(ok))])
+            start[missing] <- pmax(start[missing], j[missing] + 1)
+        }
+    }
+    return(start)
+}
+
+get.phase3.ar.start <- function(meta, countries = NULL) {
+    # Index of the first TFR value used by the Phase III AR(p) process (see compute.phase3.ar.start),
+    # as stored in meta (meta of Phase II or of Phase III). Countries are indices of the Phase II meta.
+    # Simulations of earlier versions do not have it: the process starts at lambda_c.
+    lambda_c <- if(is.null(meta$lambda_c)) meta$parent$lambda_c else meta$lambda_c
+    if(is.null(countries)) countries <- seq_along(lambda_c)
+    return(if(is.null(meta$phase3.ar.start)) lambda_c[countries] else meta$phase3.ar.start[countries])
+}
+
+get.phase3.observations <- function(meta, country, tfr = NULL, T_end = meta$T_end_c[country])
+    # TFR data of a country entering its Phase III AR(p) process: from get.phase3.ar.start to T_end
+    return((if(is.null(tfr)) meta$tfr_all[, country] else tfr)[get.phase3.ar.start(meta, country):T_end])
 
 get.total.iterations <- function(mcmc.list, burnin=0) {
 	# Return total number of iterations sum-up over chains after discarding burnin in each chain
@@ -1340,7 +1378,7 @@ summary.bayesTFR.mcmc.set <- function(object, country=NULL, chain.id=NULL,
 								par.names=NULL, par.names.cs=NULL, 
 								meta.only=FALSE, thin=1, burnin=0, ...) {
     res <- list(meta = summary(object$meta),
-                nr.est = sum(sapply(object$mcmc.list[[1]]$observations, function(x) length(x)-1))
+                nr.est = sum(sapply(object$mcmc.list[[1]]$observations, function(x) length(x)-get.ar.order.phase3(object$meta))) # modeled transitions
                 )
     if(meta.only) return(c(res, list(chain.info = chain.info(object))))
 	if (!is.null(chain.id))

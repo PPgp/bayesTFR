@@ -241,9 +241,11 @@ get.eps.all.phases <- function(Dlpar, mcmc, country)
 get.eps.phase3 <- function(mcmc, country, idx)
 {
   # Phase III errors for transitions idx -> idx+1 (all idx must be in Phase III).
-  # For AR(p) with p > 1, the first p-1 Phase III transitions are not modeled (the AR process is 
-  # conditioned on the first p Phase III observations), as well as all transitions of countries 
-  # with less than p+1 Phase III observations. Their errors are set to 0.
+  # For AR(p) with p > 1, the process is conditioned on the p TFR values from get.phase3.ar.start: 
+  # the p-1 last Phase II values and the first Phase III value, so that every Phase III transition 
+  # is modeled. The transitions before get.phase3.ar.start + p - 1 are not modeled (simulations of 
+  # earlier versions, which are conditioned on the first p Phase III values, or missing Phase II values), 
+  # nor are the transitions of countries not in id_phase3. Their errors are set to 0.
   tfr <- mcmc$meta$tfr_all[, country]
   id3 <- which(mcmc$meta$id_phase3 == country)
   if (length(id3) == 0) return (rep(0, length(idx)))
@@ -252,7 +254,7 @@ get.eps.phase3 <- function(mcmc, country, idx)
     return (tfr[idx + 1] - tfr[idx] * mcmc$rho.c[id3] - (1-mcmc$rho.c[id3]) * mu)
   p <- get.ar.order.phase3(mcmc$meta)
   eps <- rep(0, length(idx))
-  is.ar <- idx - p + 1 >= mcmc$meta$lambda_c[country]
+  is.ar <- idx - p + 1 >= get.phase3.ar.start(mcmc$meta, country)
   t <- idx[is.ar]
   coefs <- get.ar.coefs.phase3(sapply(paste0(get.ar.par.names.phase3(mcmc$meta), '.c'), function(par) mcmc[[par]][id3]), 
                                mcmc$meta)
@@ -278,9 +280,9 @@ get.phase3.ar.par.matrix <- function(mcmc)
 get.ar.phase3.countries <- function(mcmc, year.ind, id_phase3 = mcmc$meta$id_phase3_by_year[[year.ind]])
 {
   # Countries for which the transition year.ind -> year.ind+1 is modeled by the Phase III AR(p) process
-  # (p > 1), i.e. countries with at least p Phase III observations up to year.ind
+  # (p > 1), i.e. countries in Phase III in year.ind with at least p values from get.phase3.ar.start up to year.ind
   p <- get.ar.order.phase3(mcmc$meta)
-  return (id_phase3[mcmc$meta$lambda_c[id_phase3] <= year.ind - p + 1 & id_phase3 %in% mcmc$meta$id_phase3])
+  return (id_phase3[get.phase3.ar.start(mcmc$meta, id_phase3) <= year.ind - p + 1 & id_phase3 %in% mcmc$meta$id_phase3])
 }
 
 get.eps.phase3.year <- function(mcmc, year.ind, phase3par, ids, tfr = NULL, tfr.year = NULL)
@@ -331,10 +333,15 @@ mcmc.update.tfr <- function(country, mcmc)
   for (year in 1:mcmc$meta$T_end_c[country])
   {
     tmp.years <- max(1, year-1):min(year, mcmc$meta$T_end_c[country] -1)
-    # for AR(p) in Phase III with p > 1, TFR in year also enters the errors of the transitions 
-    # year+1 -> year+2, ..., year+p-1 -> year+p
-    if (p.ar > 1 && year >= mcmc$meta$lambda_c[country] && year < mcmc$meta$T_end_c[country] - 1)
-      tmp.years <- c(tmp.years, (year + 1):min(year + p.ar - 1, mcmc$meta$T_end_c[country] - 1))
+    # for AR(p) in Phase III with p > 1, TFR in year also enters the errors of the Phase III transitions 
+    # year+1 -> year+2, ..., year+p-1 -> year+p; year itself can be one of the last Phase II years
+    # on which the first Phase III transitions are conditioned
+    tmp.years.ar3 <- c()
+    if (p.ar > 1 && year < mcmc$meta$T_end_c[country] - 1) {
+      tmp.years.ar3 <- (year + 1):min(year + p.ar - 1, mcmc$meta$T_end_c[country] - 1)
+      tmp.years.ar3 <- tmp.years.ar3[tmp.years.ar3 >= mcmc$meta$lambda_c[country]]
+      tmp.years <- c(tmp.years, tmp.years.ar3)
+    }
     if (!is.null(mcmc$meta$ar.phase2) && mcmc$meta$ar.phase2)
     {
       tmp.extra.year <- max(2, year-1):min(year+1, mcmc$meta$T_end_c[country] -1)
@@ -368,7 +375,9 @@ mcmc.update.tfr <- function(country, mcmc)
     loglik_new <- sum(dnorm(eps_new, mean=mcmc$meta$raw_data_extra[[country]]$bias[indices], sd=mcmc$meta$raw_data_extra[[country]]$std[indices], log=TRUE))
     if (year < mcmc$meta$start_c[country])
     {
-      eps_tfr_prop[tmp.years] <- mcmc$meta$tfr_all[tmp.years + 1, country] - mcmc$meta$tfr_all[tmp.years, country]
+      tmp.years.p1 <- setdiff(tmp.years, tmp.years.ar3) # Phase I transitions
+      eps_tfr_prop[tmp.years.p1] <- mcmc$meta$tfr_all[tmp.years.p1 + 1, country] - mcmc$meta$tfr_all[tmp.years.p1, country]
+      if (length(tmp.years.ar3) > 0) eps_tfr_prop[tmp.years.ar3] <- get.eps.phase3(mcmc, country, tmp.years.ar3)
     }
     else if (year > mcmc$meta$lambda_c[country])
     {
@@ -432,7 +441,7 @@ mcmc.update.tfr <- function(country, mcmc)
                                                   (mcmc$meta$tfr_all[year, country] - mu) ** 2)/mcmc$finished.iter)
     
   }
-  if (country %in% mcmc$meta3$id_phase3) mcmc$observations[[id3]] <- mcmc$meta$tfr_all[mcmc$meta$lambda_c[country]:mcmc$meta$T_end_c[country], country]
+  if (country %in% mcmc$meta3$id_phase3) mcmc$observations[[id3]] <- get.phase3.observations(mcmc$meta, country)
   if (country %in% mcmc$meta$id_DL)
     mcmc$data.list[[country]][epsT.idx] <- mcmc$meta$tfr_all[epsT.idx, country]
 }
@@ -823,7 +832,7 @@ mcmc.update.tfr.year <- function(mcmc, countries = NULL)
     if (country %in% mcmc$meta3$id_phase3) 
     {
       id3 <- which(mcmc$meta$id_phase3 == country)  
-      mcmc$observations[[id3]] <- mcmc$meta$tfr_all[mcmc$meta$lambda_c[country]:mcmc$meta$T_end_c[country], country]
+      mcmc$observations[[id3]] <- get.phase3.observations(mcmc$meta, country)
     }
     if (country %in% mcmc$meta$id_DL){
         idx2 <- mcmc$meta$start_c[country]:(mcmc$meta$lambda_c[country] - 1)

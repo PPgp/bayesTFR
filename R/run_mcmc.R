@@ -145,16 +145,21 @@ run.tfr.mcmc <- function(nr.chains=3, iter=62000, output.dir=file.path(getwd(), 
 	                       alpha1=c(0, 1), alpha2=c(-1, 1), 
 	                       sigma.alpha1=c(1e-5, 0.289), sigma.alpha2=c(1e-5, 2*0.289),
 	                       beta=c(0, 1), sigma.beta=c(1e-5, 0.289))
+	  # the first Phase III transitions of AR(p), p > 1, are conditioned on the last Phase II values
+	  phase2.lags <- if ('phase2.lags' %in% names(phase3.parameter)) isTRUE(phase3.parameter[['phase2.lags']]) else TRUE
 	  phase3.par.names <- tfr3.parameter.names(meta = list(ar.order = ar.order, momentum = momentum))
 	  c.index <- 1:get.nr.countries(bayesTFR.mcmc.meta)
+	  ar.start <- compute.phase3.ar.start(bayesTFR.mcmc.meta$lambda_c[c.index], ar.order, 
+	                                      tfr = bayesTFR.mcmc.meta$tfr_all[, c.index, drop = FALSE], phase2.lags = phase2.lags)
 	  meta <- structure(list(nr.chains=nr.chains,
 	                         my.tfr.file=my.tfr.file, output.dir=output.dir,
 	                         phase=3, ar.order=ar.order, momentum=momentum, momentum.lag=momentum.lag,
-	                         momentum.weights=momentum.weights,
+	                         momentum.weights=momentum.weights, phase2.lags = phase2.lags,
 	                         id_phase3 = get.phase3.countries.index(bayesTFR.mcmc.meta$lambda_c[c.index], 
-	                                                                bayesTFR.mcmc.meta$T_end_c[c.index], ar.order),
+	                                                                bayesTFR.mcmc.meta$T_end_c[c.index], ar.order, ar.start),
 	                         compression.type=compression.type, buffer.size=buffer.size, auto.conf=auto.conf
 	  ), class='bayesTFR.mcmc.meta')
+	  if(ar.order > 1) meta$phase3.ar.start <- ar.start
 	  meta$nr.countries <- length(meta$id_phase3)
 	  # truncated normal prior for mu (uniform if not given)
 	  meta$mu.prior.mean <- phase3.parameter[['mu.prior.mean']]
@@ -443,7 +448,7 @@ run.tfr.mcmc.extra <- function(sim.dir=file.path(getwd(), 'bayesTFR.output'),
 		  {
 		    for (country in 1:length(Eini$meta[['id_phase3']]))
 		      mcmc.set$mcmc.list[[chain]]$observations[[country]] <- 
-		        mcmc.set$mcmc.list[[chain]]$meta$tfr_all[meta$lambda_c[meta$id_phase3[country]]:meta$T_end, meta$id_phase3[country]]
+		        get.phase3.observations(meta, meta$id_phase3[country], tfr = mcmc.set$mcmc.list[[chain]]$meta$tfr_all[, meta$id_phase3[country]])
 		  }
 		}
 		mcthin <- max(mcthin, mcmc.set$mcmc.list[[chain]]$thin)

@@ -1,3 +1,16 @@
+7.4-7.9106 (2026-12-11)
+-----
+Phase III AR(p) with p > 1 (ar.order = 2 or momentum): the lags of the first p-1 Phase III 
+transitions are now the TFR values of the last Phase II years, so that every Phase III transition 
+is modeled, in the estimation as in the projections. Previously the process was conditioned on the 
+first p Phase III values: with uncertainty, the TFR of these years was then held only by its 
+observations and could drift without bound in years without observation, and countries with fewer 
+than p+1 Phase III observations were excluded from the Phase III estimation. Now all countries with 
+at least two Phase III observations are included, as for AR(1). The previous behavior is available 
+with phase2.lags = FALSE in run.tfr3.mcmc (or item phase2.lags in phase3.parameter of run.tfr.mcmc); 
+simulations of earlier versions keep it, also in run.tfr.mcmc.extra.
+The summary of Phase III MCMCs counts the modeled transitions of AR(p) processes.
+
 7.4-7.91xx (2026-11-06)
 -----
 Phase III can be modeled as an AR(2) process: argument ar.order in run.tfr3.mcmc, 

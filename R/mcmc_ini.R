@@ -758,7 +758,13 @@ mcmc.meta.ini.extra <- function(mcmc.set, countries=NULL, my.tfr.file = NULL,
 	      meta$id_phase3_by_year[[year]] <- which(meta$lambda_c <= year)
 	      meta$id_phase2_by_year[[year]] <- setdiff(1:meta$nr_countries, c(meta$id_phase1_by_year[[year]], meta$id_phase3_by_year[[year]]))
 	  }
-	  meta[['id_phase3']] <- get.phase3.countries.index(meta$lambda_c, meta$T_end_c, get.ar.order.phase3(meta))
+	  # start of the Phase III AR(p) data: recomputed for all countries if the simulation has it 
+	  # (simulations of earlier versions are conditioned on the first p Phase III values)
+	  if(!is.null(meta$phase3.ar.start))
+	    meta$phase3.ar.start <- compute.phase3.ar.start(meta$lambda_c, get.ar.order.phase3(meta), tfr = meta$tfr_all,
+	                                                    phase2.lags = !isFALSE(meta$phase2.lags))
+	  meta[['id_phase3']] <- get.phase3.countries.index(meta$lambda_c, meta$T_end_c, get.ar.order.phase3(meta),
+	                                                    get.phase3.ar.start(meta))
 	}
 	
 	return(list(meta=meta, index=index, index.replace=id.replace, 
