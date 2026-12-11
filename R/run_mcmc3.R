@@ -6,8 +6,10 @@ run.tfr3.mcmc <- function(sim.dir, nr.chains=3, iter=50000,
 						mu.prior.range=c(0, 2.1), 
 						# if given, the prior of mu is normal truncated to mu.prior.range, otherwise uniform
 						mu.prior.mean=NULL, mu.prior.sd=NULL,
-						# if given, mu is fixed to this value and not estimated
+						# if given, mu is fixed to this value (or one value per chain) and not estimated
 						mu.fixed=NULL,
+						# if given, mu (and sigma.mu) are drawn in each iteration from these samples
+						mu.sample=NULL, sigma.mu.sample=NULL,
 						rho.prior.range=c(0,1-.Machine$double.xmin),
 						 sigma.mu.prior.range=c(1e-5,0.318),
 						 sigma.rho.prior.range=c(1e-5,0.289),
@@ -48,12 +50,11 @@ run.tfr3.mcmc <- function(sim.dir, nr.chains=3, iter=50000,
 		ar.order <- momentum.lag + 1 # the momentum model is an AR(momentum.lag + 1) process
 		momentum.weights <- check.momentum.weights.phase3(momentum.weights, momentum.lag)
 	}
-	if(is.null(mu.prior.mean) != is.null(mu.prior.sd)) stop('Both mu.prior.mean and mu.prior.sd must be given.')
-	if(!is.null(mu.fixed)) {
-		if(!is.null(mu.prior.mean)) stop('Arguments mu.fixed and mu.prior.mean cannot be used together.')
-		if(length(mu.fixed) != 1 || mu.fixed <= 0) stop('mu.fixed must be a single positive value.')
-		mu.ini <- mu.fixed
-	}
+	check.mu.options.phase3(mu.prior.mean=mu.prior.mean, mu.prior.sd=mu.prior.sd, mu.fixed=mu.fixed, 
+	                        mu.sample=mu.sample, sigma.mu.sample=sigma.mu.sample, nr.chains=nr.chains)
+	if(!is.null(mu.fixed)) mu.ini <- mu.fixed
+	if(!is.null(mu.sample)) mu.ini <- median(mu.sample)
+	if(!is.null(sigma.mu.sample)) sigma.mu.ini <- median(sigma.mu.sample)
 	mc <- get.tfr.mcmc(sim.dir)
 	output.dir <- file.path(sim.dir, 'phaseIII')
 	if(file.exists(output.dir)) {
@@ -100,6 +101,8 @@ run.tfr3.mcmc <- function(sim.dir, nr.chains=3, iter=50000,
 	bayesTFR.mcmc.meta$mu.prior.mean <- mu.prior.mean
 	bayesTFR.mcmc.meta$mu.prior.sd <- mu.prior.sd
 	bayesTFR.mcmc.meta$mu.fixed <- mu.fixed
+	bayesTFR.mcmc.meta$mu.sample <- mu.sample
+	bayesTFR.mcmc.meta$sigma.mu.sample <- sigma.mu.sample
 	# prior ranges, initial values and initial ranges for parameters of this AR order
 	for(par in par.names) {
 		for(suffix in c('prior.range', 'ini', 'ini.range')) {
@@ -157,6 +160,28 @@ run.tfr3.mcmc <- function(sim.dir, nr.chains=3, iter=50000,
 		cat('\nSimulation successfully finished!!!\n')
     invisible(mcmc.set)
 				
+}
+
+check.mu.options.phase3 <- function(mu.prior.mean=NULL, mu.prior.sd=NULL, mu.fixed=NULL, 
+                                    mu.sample=NULL, sigma.mu.sample=NULL, nr.chains=1, what='Argument') {
+	# Check the settings of the Phase III world mean mu; 'what' is used in error messages 
+	# (e.g. 'Item' when the settings come from phase3.parameter of run.tfr.mcmc).
+	if(is.null(mu.prior.mean) != is.null(mu.prior.sd)) stop('Both mu.prior.mean and mu.prior.sd must be given.')
+	if(sum(!is.null(mu.prior.mean), !is.null(mu.fixed), !is.null(mu.sample)) > 1)
+		stop(what, 's mu.prior.mean, mu.fixed and mu.sample cannot be used together.')
+	if(!is.null(mu.fixed)) {
+		if(!is.numeric(mu.fixed) || !length(mu.fixed) %in% c(1, nr.chains) || any(is.na(mu.fixed)) || any(mu.fixed <= 0)) 
+			stop(what, ' mu.fixed must be a positive value or a vector of positive values of length nr.chains (', nr.chains, ').')
+	}
+	if(!is.null(sigma.mu.sample) && is.null(mu.sample)) stop(what, ' sigma.mu.sample can only be used together with mu.sample.')
+	if(!is.null(mu.sample)) {
+		if(!is.numeric(mu.sample) || length(mu.sample) < 1 || any(is.na(mu.sample)) || any(mu.sample <= 0))
+			stop(what, ' mu.sample must be a vector of positive values.')
+		if(!is.null(sigma.mu.sample) && (!is.numeric(sigma.mu.sample) || length(sigma.mu.sample) != length(mu.sample) || 
+		                                 any(is.na(sigma.mu.sample)) || any(sigma.mu.sample <= 0)))
+			stop(what, ' sigma.mu.sample must be a vector of positive values of the same length as mu.sample.')
+	}
+	invisible(TRUE)
 }
 
 mcmc3.run.chain <- function(chain.id, meta, thin=1, iter=100, starting.values=NULL,

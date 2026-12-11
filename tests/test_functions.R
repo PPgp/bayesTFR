@@ -1344,6 +1344,85 @@ test.mu.fixed.phase3 <- function(wpp.year = 2019) {
     stopifnot(inherits(try(run.tfr3.mcmc(sim.dir=sim.dir, iter=2, mu.fixed=1.1, mu.prior.mean=1, mu.prior.sd=0.1, 
                                          replace.output=TRUE), silent=TRUE), 'try-error'))
     test.ok(test.name)
+    
+    test.name <- 'running Phase III MCMC with chain-specific fixed mu'
+    start.test(test.name, wpp.year)
+    mus <- c(1, 1.2, 1.4)
+    m3 <- run.tfr3.mcmc(sim.dir=sim.dir, iter=20, thin=1, nr.chains=3, momentum=TRUE, mu.fixed=mus, replace.output=TRUE)
+    for(chain in 1:3) {
+        traces <- get.tfr3.parameter.traces(m3$mcmc.list[chain], par.names='mu', burnin=0)
+        stopifnot(all(traces == mus[chain]))
+    }
+    # continuing keeps the chain-specific values
+    m3 <- continue.tfr3.mcmc(sim.dir=sim.dir, iter=5)
+    traces <- get.tfr3.parameter.traces(m3$mcmc.list[2], par.names='mu', burnin=0)
+    stopifnot(length(traces) == 25, all(traces == mus[2]))
+    pred <- tfr.predict(m, burnin=0, burnin3=5, verbose=FALSE, replace.output=TRUE)
+    stopifnot(abs(pred$mu - mean(mus)) < 1e-10)
+    # the number of values must be 1 or nr.chains
+    stopifnot(inherits(try(run.tfr3.mcmc(sim.dir=sim.dir, iter=2, nr.chains=2, mu.fixed=mus, 
+                                         replace.output=TRUE), silent=TRUE), 'try-error'))
+    test.ok(test.name)
+    unlink(sim.dir, recursive=TRUE)
+}
+
+test.mu.sample.phase3 <- function(wpp.year = 2019) {
+    sim.dir <- tempfile()
+    m <- run.tfr.mcmc(iter=5, nr.chains=1, output.dir=sim.dir, wpp.year = wpp.year)
+    set.seed(1)
+    mu.sample <- runif(50, 1, 1.3)
+    sigma.mu.sample <- runif(50, 0.05, 0.2)
+    # index of the closest sample value for each trace value (traces are stored with limited precision)
+    match.sample <- function(x, sample) {
+        idx <- sapply(x, function(v) which.min(abs(sample - v)))
+        idx[abs(sample[idx] - x) > 1e-10] <- NA
+        idx
+    }
+    test.name <- 'running Phase III MCMC with mu drawn from a sample'
+    start.test(test.name, wpp.year)
+    m3 <- run.tfr3.mcmc(sim.dir=sim.dir, iter=30, thin=1, nr.chains=2, momentum=TRUE, mu.sample=mu.sample, seed=1)
+    traces <- get.tfr3.parameter.traces(m3$mcmc.list, par.names=c('mu', 'sigma.mu'), burnin=1)
+    stopifnot(!any(is.na(match.sample(traces[,'mu'], mu.sample))))
+    stopifnot(length(unique(traces[,'mu'])) > 5)
+    stopifnot(any(is.na(match.sample(traces[,'sigma.mu'], sigma.mu.sample)))) # sigma.mu is estimated
+    pred <- tfr.predict(m, burnin=0, burnin3=5, verbose=FALSE)
+    stopifnot(!any(is.na(pred$quantiles[m3$meta$id_phase3,,])))
+    test.ok(test.name)
+    
+    test.name <- 'running Phase III MCMC with mu and sigma.mu drawn from paired samples'
+    start.test(test.name, wpp.year)
+    m3 <- run.tfr3.mcmc(sim.dir=sim.dir, iter=30, thin=1, nr.chains=2, ar.order=2, mu.sample=mu.sample, 
+                        sigma.mu.sample=sigma.mu.sample, replace.output=TRUE, seed=1)
+    traces <- get.tfr3.parameter.traces(m3$mcmc.list, par.names=c('mu', 'sigma.mu'), burnin=1)
+    idx <- match.sample(traces[,'mu'], mu.sample)
+    stopifnot(!any(is.na(idx)), all(abs(traces[,'sigma.mu'] - sigma.mu.sample[idx]) < 1e-10))
+    test.ok(test.name)
+    
+    test.name <- 'checking errors of the Phase III mu options'
+    start.test(test.name, wpp.year)
+    for(args in list(list(mu.sample=mu.sample, mu.fixed=1.1), 
+                     list(mu.sample=mu.sample, mu.prior.mean=1, mu.prior.sd=0.1),
+                     list(sigma.mu.sample=sigma.mu.sample),
+                     list(mu.sample=mu.sample, sigma.mu.sample=sigma.mu.sample[-1]),
+                     list(mu.sample=c(mu.sample, -1))))
+        stopifnot(inherits(try(do.call(run.tfr3.mcmc, c(list(sim.dir=sim.dir, iter=2, replace.output=TRUE), args)), 
+                               silent=TRUE), 'try-error'))
+    test.ok(test.name)
+    
+    test.name <- 'running MCMC with uncertainty and Phase III mu drawn from a sample or fixed per chain'
+    start.test(test.name, wpp.year)
+    m <- run.tfr.mcmc(iter=5, nr.chains=2, output.dir=sim.dir, uncertainty=TRUE, wpp.year=wpp.year, replace.output=TRUE,
+                      phase3.parameter=list(momentum=TRUE, mu.sample=mu.sample, sigma.mu.sample=sigma.mu.sample))
+    m3 <- get.tfr3.mcmc(sim.dir)
+    traces <- get.tfr3.parameter.traces(m3$mcmc.list, par.names=c('mu', 'sigma.mu'), burnin=1)
+    idx <- match.sample(traces[,'mu'], mu.sample)
+    stopifnot(!any(is.na(idx)), all(abs(traces[,'sigma.mu'] - sigma.mu.sample[idx]) < 1e-10))
+    m <- run.tfr.mcmc(iter=5, nr.chains=2, output.dir=sim.dir, uncertainty=TRUE, wpp.year=wpp.year, replace.output=TRUE,
+                      phase3.parameter=list(mu.fixed=c(1, 1.2)))
+    m3 <- get.tfr3.mcmc(sim.dir)
+    for(chain in 1:2)
+        stopifnot(all(get.tfr3.parameter.traces(m3$mcmc.list[chain], par.names='mu', burnin=0) == c(1, 1.2)[chain]))
+    test.ok(test.name)
     unlink(sim.dir, recursive=TRUE)
 }
 

@@ -55,16 +55,23 @@ one.step.mcmc3.sampling <- function(mcmc)
 
   #### Start MCMC
 
-  # Metropolis-Hastings for mu
+  # Metropolis-Hastings for mu (or mu fixed, or mu and possibly sigma.mu drawn from given samples)
   mcmc3.update.mu(mcmc)
+  
+  # If mu is drawn from a sample, it can be far from its previous value. The country-specific parameters 
+  # are then updated first, so that sigma.mu is updated with mu.c that correspond to the new mu.
+  cs.first <- !is.null(meta$mu.sample)
+  if(cs.first) res <- mcmc3.update.cs.pars(mcmc)
 
   # Metropolis-Hastings for sigma_mu=1/sqrt(lambda_mu)
-  S <- sum((mcmc[['mu.c']]-mcmc[['mu']])^2)
-  mu.integral.to.mC <- mu.rho.integral(mcmc[['mu']], mcmc[['sigma.mu']], low=0)^(-nr.countries)
-  prop.lambda.mu <- rgamma.trunc((nr.countries-1)/2, S/2, low=gamma.mu.low, high=gamma.mu.up)
-  accept.prob <- min(((mu.rho.integral(mcmc[['mu']], 1/prop.lambda.mu, low=0))^(-nr.countries))/mu.integral.to.mC, 1)
-  if (runif(1) < accept.prob) {
-    mcmc[['sigma.mu']] <- 1/sqrt(prop.lambda.mu)
+  if(is.null(meta$sigma.mu.sample)) {
+    S <- sum((mcmc[['mu.c']]-mcmc[['mu']])^2)
+    mu.integral.to.mC <- mu.rho.integral(mcmc[['mu']], mcmc[['sigma.mu']], low=0)^(-nr.countries)
+    prop.lambda.mu <- rgamma.trunc((nr.countries-1)/2, S/2, low=gamma.mu.low, high=gamma.mu.up)
+    accept.prob <- min(((mu.rho.integral(mcmc[['mu']], 1/prop.lambda.mu, low=0))^(-nr.countries))/mu.integral.to.mC, 1)
+    if (runif(1) < accept.prob) {
+      mcmc[['sigma.mu']] <- 1/sqrt(prop.lambda.mu)
+    }
   }
 
   # Slice sampling for the world-level AR parameters and their standard deviations:
@@ -87,7 +94,7 @@ one.step.mcmc3.sampling <- function(mcmc)
   }
 
   # country-specific parameters - Gibbs sampler
-  res <- mcmc3.update.cs.pars(mcmc)
+  if(!cs.first) res <- mcmc3.update.cs.pars(mcmc)
 
   # Gibbs for sigma.eps
   mcmc$sigma.eps <- 1/sqrt(rgamma.trunc((res$STn-1)/2, res$S.eps/2, low=gamma.eps.low, high=gamma.eps.up))
@@ -97,10 +104,18 @@ mcmc3.update.mu <- function(mcmc) {
   # Metropolis-Hastings for the world mean mu. The proposal is the full conditional ignoring 
   # the truncation of mu.c at 0, which is corrected for in the acceptance probability.
   # The prior of mu is uniform on mu.prior.range, or, if mu.prior.mean and mu.prior.sd are given, 
-  # normal truncated to mu.prior.range. If mu.fixed is given, mu is not updated.
+  # normal truncated to mu.prior.range. If mu.fixed is given, mu is not updated (if it has one value per chain, 
+  # the value of this chain is used). If mu.sample is given, mu is drawn from it (a "cut" of the feedback 
+  # from this model to mu), together with the paired value of sigma.mu if sigma.mu.sample is given.
   meta <- mcmc$meta
   if(!is.null(meta$mu.fixed)) {
-    mcmc[['mu']] <- meta$mu.fixed
+    mcmc[['mu']] <- meta$mu.fixed[if(length(meta$mu.fixed) > 1) as.integer(mcmc$id) else 1]
+    return(invisible())
+  }
+  if(!is.null(meta$mu.sample)) {
+    i <- sample.int(length(meta$mu.sample), 1)
+    mcmc[['mu']] <- meta$mu.sample[i]
+    if(!is.null(meta$sigma.mu.sample)) mcmc[['sigma.mu']] <- meta$sigma.mu.sample[i]
     return(invisible())
   }
   nr.countries <- meta$nr.countries
@@ -250,6 +265,10 @@ mcmc3.update.cs.pars.momentum <- function(mcmc) {
   }
   return(list(S.eps=S.eps, STn=STn))
 }
+
+mu.option.names.phase3 <- function()
+  # names of the meta items that determine how the Phase III world mean mu is treated
+  return(c('mu.prior.mean', 'mu.prior.sd', 'mu.fixed', 'mu.sample', 'sigma.mu.sample'))
 
 proposal.mu.rho <- function(par.c, sigma, C, low, up=NA)
  return(rnorm.trunc(mean=sum(par.c)/C, sd=sigma/sqrt(C), low=low, high=up))

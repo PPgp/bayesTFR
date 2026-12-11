@@ -157,15 +157,13 @@ run.tfr.mcmc <- function(nr.chains=3, iter=62000, output.dir=file.path(getwd(), 
 	  ), class='bayesTFR.mcmc.meta')
 	  meta$nr.countries <- length(meta$id_phase3)
 	  # truncated normal prior for mu (uniform if not given)
-	  meta$mu.prior.mean <- phase3.parameter[['mu.prior.mean']]
-	  meta$mu.prior.sd <- phase3.parameter[['mu.prior.sd']]
-	  if(is.null(meta$mu.prior.mean) != is.null(meta$mu.prior.sd)) stop('Both mu.prior.mean and mu.prior.sd must be given in phase3.parameter.')
-	  # mu fixed to a given value (not estimated)
-	  meta$mu.fixed <- phase3.parameter[['mu.fixed']]
-	  if(!is.null(meta$mu.fixed)) {
-	    if(!is.null(meta$mu.prior.mean)) stop('Items mu.fixed and mu.prior.mean in phase3.parameter cannot be used together.')
-	    if(length(meta$mu.fixed) != 1 || meta$mu.fixed <= 0) stop('mu.fixed in phase3.parameter must be a single positive value.')
-	  }
+	  # mu fixed to a given value or one value per chain (not estimated),
+	  # or mu (and sigma.mu) drawn from given samples
+	  for (par.name in mu.option.names.phase3())
+	    meta[[par.name]] <- phase3.parameter[[par.name]]
+	  check.mu.options.phase3(mu.prior.mean=meta$mu.prior.mean, mu.prior.sd=meta$mu.prior.sd, mu.fixed=meta$mu.fixed, 
+	                          mu.sample=meta$mu.sample, sigma.mu.sample=meta$sigma.mu.sample, nr.chains=nr.chains, 
+	                          what='Item')
 	  for (varname in phase3.par.names)
 	  {
 	    prior.range <- paste0(varname, '.prior.range')
@@ -178,6 +176,8 @@ run.tfr.mcmc <- function(nr.chains=3, iter=62000, output.dir=file.path(getwd(), 
 	      meta[[paste0(varname, '.ini')]] <- get.init.values(meta[[prior.range]])
 	  }
 	  if(!is.null(meta$mu.fixed)) meta$mu.ini <- meta$mu.fixed
+	  if(!is.null(meta$mu.sample)) meta$mu.ini <- median(meta$mu.sample)
+	  if(!is.null(meta$sigma.mu.sample)) meta$sigma.mu.ini <- median(meta$sigma.mu.sample)
 	  store.bayesTFR.meta.object(meta, file.path(output.dir, 'phaseIII'))
 	  if(meta$nr.countries <= 0) run.phase3 <- FALSE else run.phase3 <- TRUE
 	  for (name in names(meta))
@@ -407,7 +407,7 @@ run.tfr.mcmc.extra <- function(sim.dir=file.path(getwd(), 'bayesTFR.output'),
 	  Eini$meta$momentum <- mcmc3.set$meta$momentum
 	  Eini$meta$momentum.lag <- mcmc3.set$meta$momentum.lag
 	  Eini$meta$momentum.weights <- mcmc3.set$meta$momentum.weights
-	  for (par.name in c('mu.prior.mean', 'mu.prior.sd', 'mu.fixed'))
+	  for (par.name in mu.option.names.phase3())
 	    Eini$meta[[par.name]] <- mcmc3.set$meta[[par.name]]
 	  for (par.name in tfr3.parameter.names(meta = mcmc3.set$meta))
 	  {

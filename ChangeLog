@@ -42,6 +42,14 @@ momentum.weights in run.tfr3.mcmc (or item in phase3.parameter of run.tfr.mcmc),
 momentum.lag=2 with momentum.weights=c(0.75, 0.25) lies between L=1 and L=2 with equal weights. 
 The momentum tests run also with weights.
 
+The uncertainty about the Phase III world mean mu from another model (e.g. AR(1)) can be propagated 
+instead of fixing mu to a single value: mu.fixed can be a vector with one value per chain 
+(e.g. quantiles of the AR(1) posterior of mu), or mu can be drawn in each iteration from given 
+samples (argument mu.sample in run.tfr3.mcmc, or item in phase3.parameter of run.tfr.mcmc), 
+optionally together with paired values of sigma.mu (argument sigma.mu.sample). With mu.sample, 
+the country-specific parameters are updated before sigma.mu. New test test.mu.sample.phase3; 
+test.mu.fixed.phase3 runs also with chain-specific values.
+
 7.4-7.9xxx (2026-11-06)
 -----
 Imputation of missing values can use the mean (in addition to the default median):
