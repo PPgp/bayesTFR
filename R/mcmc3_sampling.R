@@ -46,32 +46,27 @@ tfr3.mcmc.sampling <- function(mcmc, thin=1, start.iter=2, verbose=FALSE, verbos
 
 one.step.mcmc3.sampling <- function(mcmc)
 {
+  # One iteration of the Phase III sampler. mcmc is expected to be an environment.
+  # It is a partially collapsed Gibbs sampler: given the country AR parameters, the likelihood of mu.c
+  # is normal, so that mu.c can be integrated out analytically. The world mean mu, sigma.mu and the
+  # country AR parameters are drawn from their conditionals with mu.c integrated out, and mu.c is then
+  # drawn from its full conditional (before sigma.eps, the only other parameter conditioned on mu.c).
+  # This avoids the strong dependence between mu.c and the persistence of countries where it is close
+  # to one (mu.c is then weakly identified), which made the world mean mu mix poorly.
   meta <- mcmc$meta
-  nr.countries <- meta$nr.countries
-  gamma.mu.low <- 1/(meta$sigma.mu.prior.range[2])^2
-  gamma.mu.up <- if (meta$sigma.mu.prior.range[1] == 0) NA else 1/(meta$sigma.mu.prior.range[1])^2
   gamma.eps.low <- 1/(meta$sigma.eps.prior.range[2])^2
   gamma.eps.up <- if (meta$sigma.eps.prior.range[1] == 0) NA else 1/(meta$sigma.eps.prior.range[1])^2
+  stats <- get.phase3.suff.stats(mcmc)
 
-  #### Start MCMC
-
-  # Metropolis-Hastings for mu
-  mcmc3.update.mu(mcmc)
-
-  # Metropolis-Hastings for sigma_mu=1/sqrt(lambda_mu)
-  S <- sum((mcmc[['mu.c']]-mcmc[['mu']])^2)
-  mu.integral.to.mC <- mu.rho.integral(mcmc[['mu']], mcmc[['sigma.mu']], low=0)^(-nr.countries)
-  prop.lambda.mu <- rgamma.trunc((nr.countries-1)/2, S/2, low=gamma.mu.low, high=gamma.mu.up)
-  accept.prob <- min(((mu.rho.integral(mcmc[['mu']], 1/prop.lambda.mu, low=0))^(-nr.countries))/mu.integral.to.mC, 1)
-  if (runif(1) < accept.prob) {
-    mcmc[['sigma.mu']] <- 1/sqrt(prop.lambda.mu)
-  }
+  # Slice sampling for mu and sigma.mu, with mu.c integrated out
+  mcmc3.update.mu(mcmc, stats)
+  mcmc3.update.sigma.mu(mcmc, stats)
 
   # Slice sampling for the world-level AR parameters and their standard deviations:
   # rho for AR(1); for AR(2) either partial autocorrelations alpha1 in [0,1) and alpha2 in [-1,1),
   # or persistence rho in [0,1) and momentum beta in [0,1)
   ar.pars <- get.ar.par.names.phase3(meta)
-  ar.pars.low <- if(is.ar2.phase3(meta) && !is.momentum.phase3(meta)) c(0, -1) else rep(0, length(ar.pars))
+  ar.pars.low <- get.ar.pars.low.phase3(meta)
   for(i in seq_along(ar.pars)) {
     par <- ar.pars[i]
     sigma.par <- paste0('sigma.', par)
@@ -86,178 +81,225 @@ one.step.mcmc3.sampling <- function(mcmc)
                                         c.low=ar.pars.low[i], c.up=1)
   }
 
-  # country-specific parameters - Gibbs sampler
-  res <- mcmc3.update.cs.pars(mcmc)
+  # Joint move of mu and the world AR parameters, with the country AR parameters moving along
+  # (non-centered parametrization), with mu.c integrated out
+  mcmc3.update.world.noncentered(mcmc, stats)
+
+  # country-specific parameters: AR parameters with mu.c integrated out, then mu.c
+  res <- mcmc3.update.cs.pars(mcmc, stats)
 
   # Gibbs for sigma.eps
   mcmc$sigma.eps <- 1/sqrt(rgamma.trunc((res$STn-1)/2, res$S.eps/2, low=gamma.eps.low, high=gamma.eps.up))
 }
 
-mcmc3.update.mu <- function(mcmc) {
-  # Metropolis-Hastings for the world mean mu. The proposal is the full conditional ignoring 
-  # the truncation of mu.c at 0, which is corrected for in the acceptance probability.
-  # The prior of mu is uniform on mu.prior.range, or, if mu.prior.mean and mu.prior.sd are given, 
+get.ar.pars.low.phase3 <- function(meta)
+  # Lower bounds of the AR parameters (as given by get.ar.par.names.phase3); the upper bounds are 1
+  return(if(is.ar2.phase3(meta) && !is.momentum.phase3(meta)) c(0, -1) else rep(0, length(get.ar.par.names.phase3(meta))))
+
+get.phase3.ar.regressors <- function(f, meta) {
+  # For the Phase III data f of a country, matrix with one row per modeled transition and columns
+  # f_t and the regressors x_t of the AR residual r_t = f_t - b'x_t, which satisfies r_t = k mu.c + eps_t:
+  # f_{t-1} for AR(1); f_{t-1}, f_{t-2} for AR(2); f_{t-1} and the velocity v_t for the momentum model.
+  n <- length(f)
+  if(is.momentum.phase3(meta)) {
+    L <- get.momentum.lag.phase3(meta)
+    return(cbind(f[(L+2):n], f[(L+1):(n-1)],
+                 get.momentum.velocity.phase3(f[1:(n-1)], L, get.momentum.weights.phase3(meta))))
+  }
+  if(is.ar2.phase3(meta)) return(cbind(f[3:n], f[2:(n-1)], f[1:(n-2)]))
+  return(cbind(f[2:n], f[1:(n-1)]))
+}
+
+get.phase3.suff.stats <- function(mcmc) {
+  # Sufficient statistics of the Phase III data of each country for the AR residuals:
+  # number of transitions n, sums m (country x column) and cross-products Q (country x column x column)
+  # of the columns of get.phase3.ar.regressors
+  meta <- mcmc$meta
+  C <- meta$nr.countries
+  regs <- lapply(mcmc$observations[seq_len(C)], get.phase3.ar.regressors, meta = meta)
+  q <- ncol(regs[[1]])
+  m <- matrix(0, C, q)
+  Q <- array(0, c(C, q, q))
+  for(country in seq_len(C)) {
+    m[country,] <- colSums(regs[[country]])
+    Q[country,,] <- crossprod(regs[[country]])
+  }
+  return(list(n = sapply(regs, nrow), m = m, Q = Q))
+}
+
+get.phase3.ar.pars.cs <- function(mcmc)
+  # Matrix of the country AR parameters (country x parameter, as given by get.ar.par.names.phase3)
+  return(do.call(cbind, lapply(paste0(get.ar.par.names.phase3(mcmc$meta), '.c'),
+                               function(par) mcmc[[par]][seq_len(mcmc$meta$nr.countries)])))
+
+get.phase3.resid.sums <- function(pars, stats, meta) {
+  # For country AR parameters pars (country x parameter), the coefficient k of mu.c in the AR residual
+  # r_t = k mu.c + eps_t, i.e. one minus the sum of the AR coefficients (one minus the persistence),
+  # and the sums of r_t and r_t^2 over the transitions of each country.
+  if(is.momentum.phase3(meta)) {
+    b <- pars
+    k <- 1 - pars[,1]
+  } else {
+    b <- get.ar.coefs.phase3(pars, meta)
+    k <- 1 - rowSums(b)
+  }
+  b <- cbind(1, -b)
+  Srr <- 0
+  for(i in 1:ncol(b)) for(j in 1:ncol(b)) Srr <- Srr + b[,i] * b[,j] * stats$Q[,i,j]
+  return(list(k = k, Sr = rowSums(b * stats$m), Srr = Srr))
+}
+
+get.phase3.mu.c.posterior <- function(mu, sigma.mu, sigma.eps, n, sums) {
+  # For each country, the likelihood of mu.c is prod_t N(r_t; k mu.c, sigma.eps^2), and its prior N(mu, sigma.mu^2)
+  # truncated at 0. Returns the precision P and the mean M of the conditional normal of mu.c (before truncation)
+  # and the log of the integral of likelihood times prior over mu.c >= 0, up to terms that depend
+  # neither on mu, sigma.mu nor the AR parameters.
+  se2 <- sigma.eps^2
+  s2 <- sigma.mu^2
+  P <- n * sums$k^2/se2 + 1/s2
+  B <- sums$k * sums$Sr/se2 + mu/s2
+  M <- B/P
+  logint <- B*M/2 - sums$Srr/(2*se2) - mu^2/(2*s2) - 0.5*log(P) - log(sigma.mu) +
+                pnorm(M*sqrt(P), log.p=TRUE) - pnorm(mu/sigma.mu, log.p=TRUE)
+  return(list(P = P, M = M, logint = logint))
+}
+
+mcmc3.update.mu <- function(mcmc, stats = get.phase3.suff.stats(mcmc)) {
+  # Slice sampling for the world mean mu with mu.c integrated out.
+  # The prior of mu is uniform on mu.prior.range, or, if mu.prior.mean and mu.prior.sd are given,
   # normal truncated to mu.prior.range. If mu.fixed is given, mu is not updated.
   meta <- mcmc$meta
   if(!is.null(meta$mu.fixed)) {
     mcmc[['mu']] <- meta$mu.fixed
     return(invisible())
   }
-  nr.countries <- meta$nr.countries
-  mu.integral.to.mC <- (mu.rho.integral(mcmc[['mu']], mcmc[['sigma.mu']], low=0))^(-nr.countries)
-  if(is.null(meta$mu.prior.sd)) {
-    prop.mu <- proposal.mu.rho(mcmc[['mu.c']], mcmc[['sigma.mu']], nr.countries,
-                               meta[['mu.prior.range']][1], meta[['mu.prior.range']][2])
-  } else {
-    prec <- nr.countries/mcmc[['sigma.mu']]^2 + 1/meta$mu.prior.sd^2
-    prop.mu <- rnorm.trunc(mean=(sum(mcmc[['mu.c']])/mcmc[['sigma.mu']]^2 + meta$mu.prior.mean/meta$mu.prior.sd^2)/prec, 
-                           sd=1/sqrt(prec), low=meta[['mu.prior.range']][1], high=meta[['mu.prior.range']][2])
-  }
-  accept.prob <- min(((mu.rho.integral(prop.mu, mcmc[['sigma.mu']], low=0))^(-nr.countries))/mu.integral.to.mC, 1)
-  if (runif(1) < accept.prob) mcmc[['mu']] <- prop.mu
+  sums <- get.phase3.resid.sums(get.phase3.ar.pars.cs(mcmc), stats, meta)
+  logdensity <- function(mu, low, up)
+    sum(get.phase3.mu.c.posterior(mu, mcmc$sigma.mu, mcmc$sigma.eps, stats$n, sums)$logint) +
+        (if(is.null(meta$mu.prior.sd)) 0 else dnorm(mu, meta$mu.prior.mean, meta$mu.prior.sd, log=TRUE))
+  mcmc[['mu']] <- slice.sampling(mcmc[['mu']], logdensity, 0.5,
+                                 low=meta$mu.prior.range[1], up=meta$mu.prior.range[2])
 }
 
-mcmc3.update.cs.pars <- function(mcmc) {
-  # Gibbs sampler for the country-specific Phase III parameters, i.e. mu.c and rho.c for AR(1),
-  # or mu.c, alpha1.c, alpha2.c for AR(2). mcmc is expected to be an environment.
+mcmc3.update.sigma.mu <- function(mcmc, stats = get.phase3.suff.stats(mcmc)) {
+  # Slice sampling for sigma.mu (uniform prior on sigma.mu.prior.range) with mu.c integrated out
+  meta <- mcmc$meta
+  sums <- get.phase3.resid.sums(get.phase3.ar.pars.cs(mcmc), stats, meta)
+  logdensity <- function(sigma, low, up)
+    sum(get.phase3.mu.c.posterior(mcmc$mu, sigma, mcmc$sigma.eps, stats$n, sums)$logint)
+  mcmc[['sigma.mu']] <- slice.sampling(mcmc[['sigma.mu']], logdensity, 0.1,
+                                       low=meta$sigma.mu.prior.range[1], up=meta$sigma.mu.prior.range[2])
+}
+
+mcmc3.update.world.noncentered <- function(mcmc, stats = get.phase3.suff.stats(mcmc), scale.mu = 0.25, width = 1) {
+  # Joint update of mu and of the world AR parameters and their standard deviations, in which the country
+  # AR parameters keep their quantiles u_c in their truncated normal priors, i.e. they move with the world
+  # parameters (non-centered parametrization), and mu.c is integrated out. Without such a move, mu mixes poorly:
+  # the closer the persistence to one, the less mu is identified, and the country persistences can move
+  # only one at a time. As the u_c are uniform a priori, the target is the prior of the world parameters times
+  # the likelihood (with mu.c integrated out) at the country AR parameters implied by them.
+  # The world AR parameters and standard deviations are transformed by logit from their prior ranges to the
+  # real line, mu is scaled by scale.mu, and the update is a slice sampling along a random direction.
+  meta <- mcmc$meta
+  ar.pars <- get.ar.par.names.phase3(meta)
+  ar.pars.low <- get.ar.pars.low.phase3(meta)
+  c.low <- ifelse(ar.pars.low < 0, -0.999999, 0) # support of the country AR parameters in the sampler
+  c.up <- 0.999999
+  w.names <- c(ar.pars, paste0('sigma.', ar.pars))
+  ranges <- lapply(w.names, function(par) meta[[paste0(par, '.prior.range')]])
+  i.mean <- seq_along(ar.pars)
+  i.sd <- length(ar.pars) + seq_along(ar.pars)
+  pars <- get.phase3.ar.pars.cs(mcmc)
+  w0 <- sapply(w.names, function(par) mcmc[[par]])
+  u <- pars
+  for(i in seq_along(ar.pars))
+    u[,i] <- pnorm.trunc(pars[,i], w0[i.mean[i]], w0[i.sd[i]], ar.pars.low[i], 1)
+  to.real <- function(x, r) qlogis((x - r[1])/(r[2] - r[1]))
+  from.real <- function(y, r) r[1] + (r[2] - r[1]) * plogis(y)
+  update.mu <- is.null(meta$mu.fixed)
+  get.state <- function(y) {
+    # mu, world parameters and country AR parameters given the coordinates y
+    mu <- if(update.mu) y[1]*scale.mu else mcmc$mu
+    w <- mapply(from.real, y[(update.mu + 1):length(y)], ranges)
+    p <- u
+    for(i in seq_along(ar.pars)) p[,i] <- qnorm.trunc(u[,i], w[i.mean[i]], w[i.sd[i]], ar.pars.low[i], 1)
+    return(list(mu = mu, w = w, pars = p))
+  }
+  logdensity <- function(y) {
+    s <- get.state(y)
+    if(update.mu && (s$mu < meta$mu.prior.range[1] || s$mu > meta$mu.prior.range[2])) return(-Inf)
+    for(i in seq_along(ar.pars))
+      if(any(is.na(s$pars[,i]) | s$pars[,i] < c.low[i] | s$pars[,i] > c.up)) return(-Inf)
+    yw <- y[(update.mu + 1):length(y)]
+    sums <- get.phase3.resid.sums(s$pars, stats, meta)
+    return(sum(get.phase3.mu.c.posterior(s$mu, mcmc$sigma.mu, mcmc$sigma.eps, stats$n, sums)$logint) +
+             sum(plogis(yw, log.p=TRUE) + plogis(-yw, log.p=TRUE)) + # Jacobian of the logit transformation
+             (if(!update.mu || is.null(meta$mu.prior.sd)) 0 else dnorm(s$mu, meta$mu.prior.mean, meta$mu.prior.sd, log=TRUE)))
+  }
+  y0 <- c(if(update.mu) mcmc$mu/scale.mu, mapply(to.real, w0, ranges))
+  direction <- rnorm(length(y0))
+  direction <- direction/sqrt(sum(direction^2))
+  step <- slice.sampling(0, function(x, low, up) logdensity(y0 + x*direction), width, low=-Inf, up=Inf)
+  s <- get.state(y0 + step*direction)
+  mcmc$mu <- s$mu
+  for(j in seq_along(w.names)) mcmc[[w.names[j]]] <- s$w[j]
+  for(i in seq_along(ar.pars)) mcmc[[paste0(ar.pars[i], '.c')]][seq_len(meta$nr.countries)] <- s$pars[,i]
+}
+
+mcmc3.update.cs.pars <- function(mcmc, stats = get.phase3.suff.stats(mcmc)) {
+  # Update of the country-specific Phase III parameters, i.e. the AR parameters
+  # (rho.c for AR(1); alpha1.c, alpha2.c for AR(2); rho.c, beta.c for the momentum model) and mu.c.
+  # Each AR parameter is drawn by slice sampling (independently across countries) from its conditional
+  # with mu.c integrated out, then mu.c from its full conditional. mcmc is expected to be an environment.
   # Returns the sum of squared residuals and their count, needed for updating sigma.eps.
-  ardata <- mcmc$observations
-  Ts <- mcmc$length_obs
-  sigma.eps.sq <- mcmc$sigma.eps^2
-  sigma.mu.sq <- mcmc$sigma.mu^2
-  sigma.mu.sq.inv <- 1/sigma.mu.sq
-  mu.over.sigma.sq <- mcmc$mu/sigma.mu.sq
-  S.eps <- STn <- 0
-
-  if(is.momentum.phase3(mcmc$meta)) return(mcmc3.update.cs.pars.momentum(mcmc))
-  if(!is.ar2.phase3(mcmc$meta)) {
-    sigma.rho.sq <- mcmc$sigma.rho^2
-    sigma.rho.sq.inv <- 1/sigma.rho.sq
-    rho.over.sigma.sq <- mcmc$rho/sigma.rho.sq
-    one.minus.rho <- 1-mcmc$rho.c
-    one.minus.rho.sq <- one.minus.rho^2
-    W <- one.minus.rho.sq/sigma.eps.sq
-    for(country in seq_len(mcmc$meta$nr.countries)) {
-      f.ct <- ardata[[country]][2:Ts[country]]
-      f.ctm1 <- ardata[[country]][1:(Ts[country]-1)]
-      # mu.c
-      s <- sum((f.ct - mcmc$rho.c[country]*f.ctm1)/one.minus.rho[country])
-      nomin <- W[country] * s + mu.over.sigma.sq
-      denom <- (Ts[country]-1) * W[country] + sigma.mu.sq.inv
-      mcmc$mu.c[country] <- rnorm.trunc(mean=nomin/denom, sd=1/sqrt(denom), low=0)
-
-      # rho.c
-      d1 <- f.ctm1 - mcmc$mu.c[country]
-      a <- sum(d1^2)/sigma.eps.sq
-      b <- sum(d1*(f.ct - mcmc$mu.c[country]))/sigma.eps.sq
-      nomin <- b + rho.over.sigma.sq
-      denom <- a + sigma.rho.sq.inv
-      mcmc$rho.c[country] <- rnorm.trunc(mean=nomin/denom, sd=1/sqrt(denom), low=0, #high=1-10*.Machine$double.xmin
-                                         high=0.999999)
-      S.eps <- S.eps + sum((f.ct - mcmc$mu.c[country] - mcmc$rho.c[country]*d1)^2)
-      STn <- STn + Ts[country]-1
+  meta <- mcmc$meta
+  ar.pars <- get.ar.par.names.phase3(meta)
+  ar.pars.low <- get.ar.pars.low.phase3(meta)
+  pars <- get.phase3.ar.pars.cs(mcmc)
+  for(i in seq_along(ar.pars)) {
+    mean <- mcmc[[ar.pars[i]]]
+    sd <- mcmc[[paste0('sigma.', ar.pars[i])]]
+    logdensity <- function(x) {
+      pars[,i] <- x
+      sums <- get.phase3.resid.sums(pars, stats, meta)
+      # the normalizing constant of the truncated normal prior does not depend on x
+      return(get.phase3.mu.c.posterior(mcmc$mu, mcmc$sigma.mu, mcmc$sigma.eps, stats$n, sums)$logint +
+                 dnorm(x, mean, sd, log=TRUE))
     }
-    return(list(S.eps=S.eps, STn=STn))
+    pars[,i] <- slice.sampling.vector(pars[,i], logdensity,
+                                      low=if(ar.pars.low[i] < 0) -0.999999 else 0, up=0.999999)
+    mcmc[[paste0(ar.pars[i], '.c')]][seq_len(meta$nr.countries)] <- pars[,i]
   }
-  # AR(2): f_t - mu = rho1 (f_{t-1} - mu) + rho2 (f_{t-2} - mu) + eps_t,
-  # with rho1 = alpha1 (1 - alpha2), rho2 = alpha2; conditioned on the first two observations
-  sigma.alpha1.sq <- mcmc$sigma.alpha1^2
-  sigma.alpha1.sq.inv <- 1/sigma.alpha1.sq
-  alpha1.over.sigma.sq <- mcmc$alpha1/sigma.alpha1.sq
-  sigma.alpha2.sq <- mcmc$sigma.alpha2^2
-  sigma.alpha2.sq.inv <- 1/sigma.alpha2.sq
-  alpha2.over.sigma.sq <- mcmc$alpha2/sigma.alpha2.sq
-  for(country in seq_len(mcmc$meta$nr.countries)) {
-    f.ct <- ardata[[country]][3:Ts[country]]
-    f.ctm1 <- ardata[[country]][2:(Ts[country]-1)]
-    f.ctm2 <- ardata[[country]][1:(Ts[country]-2)]
-    alpha1 <- mcmc$alpha1.c[country]
-    alpha2 <- mcmc$alpha2.c[country]
-    rho1 <- alpha1 * (1 - alpha2)
-    # mu.c: f_t - rho1 f_{t-1} - rho2 f_{t-2} = (1 - rho1 - rho2) mu + eps_t
-    one.minus.rho <- 1 - rho1 - alpha2
-    nomin <- one.minus.rho * sum(f.ct - rho1*f.ctm1 - alpha2*f.ctm2)/sigma.eps.sq + mu.over.sigma.sq
-    denom <- (Ts[country]-2) * one.minus.rho^2/sigma.eps.sq + sigma.mu.sq.inv
-    mcmc$mu.c[country] <- rnorm.trunc(mean=nomin/denom, sd=1/sqrt(denom), low=0)
-
-    d0 <- f.ct - mcmc$mu.c[country]
-    d1 <- f.ctm1 - mcmc$mu.c[country]
-    d2 <- f.ctm2 - mcmc$mu.c[country]
-    # alpha1.c: d0 - alpha2 d2 = alpha1 (1 - alpha2) d1 + eps
-    u <- (1 - alpha2) * d1
-    nomin <- sum(u * (d0 - alpha2*d2))/sigma.eps.sq + alpha1.over.sigma.sq
-    denom <- sum(u^2)/sigma.eps.sq + sigma.alpha1.sq.inv
-    alpha1 <- mcmc$alpha1.c[country] <- rnorm.trunc(mean=nomin/denom, sd=1/sqrt(denom), low=0, high=0.999999)
-
-    # alpha2.c: d0 - alpha1 d1 = alpha2 (d2 - alpha1 d1) + eps
-    v <- d2 - alpha1 * d1
-    nomin <- sum(v * (d0 - alpha1*d1))/sigma.eps.sq + alpha2.over.sigma.sq
-    denom <- sum(v^2)/sigma.eps.sq + sigma.alpha2.sq.inv
-    alpha2 <- mcmc$alpha2.c[country] <- rnorm.trunc(mean=nomin/denom, sd=1/sqrt(denom), low=-0.999999, high=0.999999)
-
-    S.eps <- S.eps + sum((d0 - alpha1*(1 - alpha2)*d1 - alpha2*d2)^2)
-    STn <- STn + Ts[country]-2
-  }
-  return(list(S.eps=S.eps, STn=STn))
+  sums <- get.phase3.resid.sums(pars, stats, meta)
+  post <- get.phase3.mu.c.posterior(mcmc$mu, mcmc$sigma.mu, mcmc$sigma.eps, stats$n, sums)
+  mu.c <- sapply(seq_len(meta$nr.countries), function(country)
+                    rnorm.trunc(mean=post$M[country], sd=1/sqrt(post$P[country]), low=0))
+  mcmc$mu.c[seq_len(meta$nr.countries)] <- mu.c
+  return(list(S.eps = sum(sums$Srr - 2*sums$k*mu.c*sums$Sr + stats$n*(sums$k*mu.c)^2),
+              STn = sum(stats$n)))
 }
 
-mcmc3.update.cs.pars.momentum <- function(mcmc) {
-  # Gibbs sampler for the country-specific Phase III parameters mu.c, rho.c, beta.c of the AR(L+1) 
-  # process parametrized by persistence rho and momentum beta:
-  # f_t - mu = rho (f_{t-1} - mu) + beta (f_{t-1} - f_{t-1-L})/L + eps_t
-  # (or with a weighted velocity if momentum.weights is given), 
-  # conditioned on the first L+1 observations (L is the momentum lag).
-  # As the AR coefficients sum to rho, the information about mu.c is the same as in AR(1).
-  ardata <- mcmc$observations
-  Ts <- mcmc$length_obs
-  sigma.eps.sq <- mcmc$sigma.eps^2
-  sigma.mu.sq.inv <- 1/mcmc$sigma.mu^2
-  mu.over.sigma.sq <- mcmc$mu*sigma.mu.sq.inv
-  sigma.rho.sq.inv <- 1/mcmc$sigma.rho^2
-  rho.over.sigma.sq <- mcmc$rho*sigma.rho.sq.inv
-  sigma.beta.sq.inv <- 1/mcmc$sigma.beta^2
-  beta.over.sigma.sq <- mcmc$beta*sigma.beta.sq.inv
-  L <- get.momentum.lag.phase3(mcmc$meta)
-  weights <- get.momentum.weights.phase3(mcmc$meta)
-  S.eps <- STn <- 0
-  for(country in seq_len(mcmc$meta$nr.countries)) {
-    f.ct <- ardata[[country]][(L+2):Ts[country]]
-    f.ctm1 <- ardata[[country]][(L+1):(Ts[country]-1)]
-    # velocity, does not depend on mu
-    v <- get.momentum.velocity.phase3(ardata[[country]][1:(Ts[country]-1)], L, weights)
-    rho <- mcmc$rho.c[country]
-    beta <- mcmc$beta.c[country]
-    # mu.c: f_t - rho f_{t-1} - beta v_t = (1 - rho) mu + eps_t
-    one.minus.rho <- 1 - rho
-    nomin <- one.minus.rho * sum(f.ct - rho*f.ctm1 - beta*v)/sigma.eps.sq + mu.over.sigma.sq
-    denom <- (Ts[country]-L-1) * one.minus.rho^2/sigma.eps.sq + sigma.mu.sq.inv
-    mcmc$mu.c[country] <- rnorm.trunc(mean=nomin/denom, sd=1/sqrt(denom), low=0)
-
-    d0 <- f.ct - mcmc$mu.c[country]
-    d1 <- f.ctm1 - mcmc$mu.c[country]
-    # rho.c: d0 - beta v = rho d1 + eps
-    nomin <- sum(d1 * (d0 - beta*v))/sigma.eps.sq + rho.over.sigma.sq
-    denom <- sum(d1^2)/sigma.eps.sq + sigma.rho.sq.inv
-    rho <- mcmc$rho.c[country] <- rnorm.trunc(mean=nomin/denom, sd=1/sqrt(denom), low=0, high=0.999999)
-
-    # beta.c: d0 - rho d1 = beta v + eps
-    nomin <- sum(v * (d0 - rho*d1))/sigma.eps.sq + beta.over.sigma.sq
-    denom <- sum(v^2)/sigma.eps.sq + sigma.beta.sq.inv
-    beta <- mcmc$beta.c[country] <- rnorm.trunc(mean=nomin/denom, sd=1/sqrt(denom), low=0, high=0.999999)
-
-    S.eps <- S.eps + sum((d0 - rho*d1 - beta*v)^2)
-    STn <- STn + Ts[country]-L-1
+slice.sampling.vector <- function(x0, fun, low, up, maxit=200) {
+  # Slice sampling of independent variables x0 with the log densities given element-wise by the
+  # vectorized function fun, on the bounded interval [low, up]. The interval is shrunk
+  # from [low, up] on each rejection (Neal 2003, Ann. Statist.), so no stepping out is needed.
+  n <- length(x0)
+  z <- fun(x0) - rexp(n)
+  L <- rep(low, length.out=n)
+  R <- rep(up, length.out=n)
+  x <- x0
+  todo <- rep(TRUE, n)
+  for(i in seq_len(maxit)) {
+    x[todo] <- runif(sum(todo), L[todo], R[todo])
+    fx <- fun(x)
+    todo <- todo & !(!is.na(fx) & fx >= z)
+    if(!any(todo)) return(x)
+    left <- todo & x < x0
+    L[left] <- x[left]
+    right <- todo & x >= x0
+    R[right] <- x[right]
   }
-  return(list(S.eps=S.eps, STn=STn))
-}
-
-proposal.mu.rho <- function(par.c, sigma, C, low, up=NA)
- return(rnorm.trunc(mean=sum(par.c)/C, sd=sigma/sqrt(C), low=low, high=up))
- 
-mu.rho.integral <- function(par, sigma, low=0, up=NA) {
-	term1 <- 1
-	if(!is.na(up)) term1 <- pnorm((up-par)/sigma)
-	return(term1 - pnorm((low-par)/sigma))
+  stop('Problem in slice sampling')
 }
 
 logdensity.mu.rho <- function(par, low, up, par.c, sd, c.low, c.up) {
@@ -272,27 +314,46 @@ logdensity.sigma.mu.rho <- function(par, low, up, par.c, mean, c.low, c.up) {
 
 
 
-.get.trunc.condition <- function(temp, i, maxit, low, high)
-	return((temp<low || temp>high) && i <= maxit)
+.runif.log.interval <- function(logp.low, logp.high) {
+  # Log of a uniform draw from [exp(logp.low), exp(logp.high)], computed on the log scale
+  # so that intervals far in a tail keep their precision.
+  u <- runif(length(logp.high))
+  return(logp.high + log(u + (1-u)*exp(logp.low - logp.high)))
+}
 
-.get.ltrunc.condition <- function(temp, i, maxit, low, ...)
-	return(temp<low && i <= maxit)
-	
-rnorm.trunc<-function(mean,sd,low,high=NA){
-	temp<--999
-	maxit <- 10
-	i <- 1
-	cond.fct <- if(is.na(high)) '.get.ltrunc.condition' else '.get.trunc.condition'
-	while(do.call(cond.fct, list(temp, i, maxit, low, high))) {
-		temp<-rnorm(1,mean=mean,sd=sd)
-		i <- i+1
-	}
-	if (i > maxit) {
-		temp <- if(temp<low) low else {if(!is.na(high)) high else temp}
-		#warning(paste('Maximum iterations reached in rnorm.trunc(', 
-		#			mean, ',', sd, '). Value truncated to ', temp, '.', sep=''), immediate.=TRUE)
-	}
-	return(temp)
+rnorm.trunc <- function(mean, sd, low, high=NA, maxit=10){
+  # Exact draw from the normal distribution truncated to [low, high] (high=NA means no upper bound).
+  # Up to maxit rejection trials are made (fast if the interval is likely); if all of them fall outside,
+  # the draw is made by inversion of the CDF, which keeps the result exact. Intervals in the upper tail
+  # are reflected to the lower tail, where the log CDF is accurate.
+  # Previously, the draw was replaced by a bound whenever maxit trials were reached,
+  # even if the last trial was inside [low, high].
+  if(is.na(high)) high <- Inf
+  for(i in seq_len(maxit)) {
+    x <- rnorm(1, mean=mean, sd=sd)
+    if(x >= low && x <= high) return(x)
+  }
+  a <- (low - mean)/sd
+  b <- (high - mean)/sd
+  flip <- a > 0
+  lo <- ifelse(flip, -b, a)
+  hi <- ifelse(flip, -a, b)
+  z <- qnorm(.runif.log.interval(pnorm(lo, log.p=TRUE), pnorm(hi, log.p=TRUE)), log.p=TRUE)
+  x <- mean + sd*ifelse(flip, -z, z)
+  return(pmin(pmax(x, low), high)) # guard against roundoff
+}
+
+pnorm.trunc <- function(x, mean, sd, low, high) {
+  # CDF of the normal distribution truncated to [low, high] (mean is expected to be inside, as for the
+  # Phase III priors, so that the probability of [low, high] is not small)
+  pa <- pnorm((low - mean)/sd)
+  return((pnorm((x - mean)/sd) - pa)/(pnorm((high - mean)/sd) - pa))
+}
+
+qnorm.trunc <- function(p, mean, sd, low, high) {
+  # Quantile function of the normal distribution truncated to [low, high] (see pnorm.trunc)
+  pa <- pnorm((low - mean)/sd)
+  return(mean + sd*qnorm(pa + p*(pnorm((high - mean)/sd) - pa)))
 }
 
 dnorm.trunc<-function(x,mean,sd,low,high){
@@ -302,20 +363,24 @@ dnorm.trunc<-function(x,mean,sd,low,high){
   return(out)
 }
 
-rgamma.trunc<-function(shape,rate,low,high=NA){
-  temp<--999
-  maxit <- 10
-  i <- 1
-  cond.fct <- if(is.na(high)) '.get.ltrunc.condition' else '.get.trunc.condition'
-  while(do.call(cond.fct, list(temp, i, maxit, low, high))) {
-     temp<-rgamma(1,shape=shape,rate=rate)
-     i <- i+1
+rgamma.trunc <- function(shape, rate, low, high=NA, maxit=10){
+  # Exact draw from the gamma distribution truncated to [low, high] (high=NA means no upper bound).
+  # As in rnorm.trunc, up to maxit rejection trials, then inversion of the CDF.
+  # Intervals above the median are handled with the upper tail probabilities.
+  if(is.na(high)) high <- Inf
+  for(i in seq_len(maxit)) {
+    x <- rgamma(1, shape=shape, rate=rate)
+    if(x >= low && x <= high) return(x)
   }
-  if (i > maxit) {
-  	temp <- if(temp<low) low else {if(!is.na(high)) high else temp}
-  	#warning(paste('Maximum iterations reached in rgamma.trunc(', shape, ',', rate, ').', sep=''), immediate.=TRUE)
-  }
-  return(temp)
+  upper <- low > qgamma(0.5, shape=shape, rate=rate)
+  x <- if(upper)
+    qgamma(.runif.log.interval(pgamma(high, shape=shape, rate=rate, lower.tail=FALSE, log.p=TRUE),
+                               pgamma(low, shape=shape, rate=rate, lower.tail=FALSE, log.p=TRUE)),
+           shape=shape, rate=rate, lower.tail=FALSE, log.p=TRUE)
+  else qgamma(.runif.log.interval(pgamma(low, shape=shape, rate=rate, log.p=TRUE),
+                                  pgamma(high, shape=shape, rate=rate, log.p=TRUE)),
+              shape=shape, rate=rate, log.p=TRUE)
+  return(min(max(x, low), high)) # guard against roundoff
 }
 
 slice.sampling <- function(x0, fun, width,  ..., low, up, maxit=50) {

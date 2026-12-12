@@ -1381,23 +1381,62 @@ test.mu.fixed.phase3 <- function(wpp.year = 2019) {
 }
 
 test.mu.prior.phase3 <- function() {
-    # Check the MH update of the Phase III world mean mu against its exact posterior 
-    # for the uniform and the truncated normal prior
+    # Check the update of the Phase III world mean mu, which integrates out mu.c, against its exact 
+    # conditional posterior (computed by numerical integration over mu.c) for the uniform and 
+    # the truncated normal prior
     test.name <- 'updating Phase III mu with uniform and truncated normal prior'
     start.test(test.name)
     set.seed(1)
-    mu.c <- c(0.2, 0.35, 0.5, 0.6, 0.8, 0.9, 1.1, 1.3); s <- 0.5
+    C <- 8; Tn <- 10; s <- 0.3; sigma.eps <- 0.1
+    rho.c <- c(0.5, 0.7, 0.8, 0.9, 0.95, 0.97, 0.99, 0.6)
+    level <- c(0.4, 0.6, 0.8, 1, 1.2, 1.5, 1.8, 2)
+    obs <- lapply(1:C, function(country) {
+        f <- rep(2.5, Tn)
+        for(t in 2:Tn) f[t] <- level[country] + rho.c[country]*(f[t-1] - level[country]) + rnorm(1, 0, sigma.eps)
+        f })
+    log.marg <- function(m) sum(sapply(1:C, function(country) {
+        f <- obs[[country]]; r <- f[-1] - rho.c[country]*f[-Tn]
+        g <- function(x) sapply(x, function(xx) exp(sum(dnorm(r, (1-rho.c[country])*xx, sigma.eps, log=TRUE)) + 50)) * 
+                            dnorm(x, m, s)/pnorm(m/s)
+        log(integrate(g, 0, Inf, rel.tol=1e-8)$value) }))
     for(pr in list(list(range=c(0, 2.1)), list(range=c(0.5, 2.1), m=1.1, sd=0.3))) {
-        mc <- as.environment(list(meta=list(nr.countries=length(mu.c), mu.prior.range=pr$range, 
+        mc <- as.environment(list(meta=list(nr.countries=C, mu.prior.range=pr$range, 
                                             mu.prior.mean=pr$m, mu.prior.sd=pr$sd),
-                                  mu=1, sigma.mu=s, mu.c=mu.c))
-        draws <- sapply(1:20000, function(i) {bayesTFR:::mcmc3.update.mu(mc); mc$mu})
-        g <- seq(pr$range[1], pr$range[2], length=4001)
-        lp <- sapply(g, function(m) sum(dnorm(mu.c, m, s, log=TRUE)) - length(mu.c)*pnorm(m/s, log.p=TRUE)) +
-            (if(is.null(pr$m)) 0 else dnorm(g, pr$m, pr$sd, log=TRUE))
+                                  observations=obs, mu=1, sigma.mu=s, sigma.eps=sigma.eps, rho.c=rho.c, mu.c=level))
+        stats <- bayesTFR:::get.phase3.suff.stats(mc)
+        draws <- sapply(1:10000, function(i) {bayesTFR:::mcmc3.update.mu(mc, stats); mc$mu})
+        g <- seq(pr$range[1], pr$range[2], length=401)
+        lp <- sapply(g, log.marg) + (if(is.null(pr$m)) 0 else dnorm(g, pr$m, pr$sd, log=TRUE))
         p <- exp(lp - max(lp)); p <- p/sum(p)
-        stopifnot(abs(mean(draws) - sum(p*g)) < 0.01)
+        post.mean <- sum(p*g); post.sd <- sqrt(sum(p*(g - post.mean)^2))
+        stopifnot(abs(mean(draws) - post.mean) < 0.05*post.sd + 0.002)
+        stopifnot(abs(sd(draws) - post.sd) < 0.05*post.sd)
         stopifnot(all(draws >= pr$range[1] & draws <= pr$range[2]))
+    }
+    test.ok(test.name)
+}
+
+test.truncated.samplers <- function() {
+    # Check rnorm.trunc and rgamma.trunc against their exact distributions, including intervals 
+    # with low probability, where the draw is made by inversion after the rejection trials fail.
+    # Previously, a draw inside the interval made at the last rejection trial was replaced by a bound.
+    test.name <- 'sampling from truncated normal and gamma distributions'
+    start.test(test.name)
+    set.seed(1)
+    N <- 5000
+    tn.cdf <- function(m, s, l, h) function(q) (pnorm(q, m, s) - pnorm(l, m, s))/(pnorm(h, m, s) - pnorm(l, m, s))
+    for(cs in list(c(1, 0.3, 0, Inf), c(1.05, 0.02, 0, 0.999999), c(-3, 0.5, 0, Inf), c(0.5, 0.3, -1, 1))) {
+        x <- replicate(N, bayesTFR:::rnorm.trunc(cs[1], cs[2], cs[3], if(is.infinite(cs[4])) NA else cs[4]))
+        stopifnot(all(x >= cs[3] & x <= cs[4]))
+        stopifnot(suppressWarnings(ks.test(x, tn.cdf(cs[1], cs[2], cs[3], cs[4]))$p.value) > 0.001)
+    }
+    tg.cdf <- function(a, r, l, h) function(q) (pgamma(q, a, r) - pgamma(l, a, r))/(pgamma(h, a, r) - pgamma(l, a, r))
+    # the first case is the precision of sigma.mu in Phase III with a binding upper bound on sigma.mu
+    for(cs in list(c(41.5, 8, 1/0.318^2, 1e10), c(41.5, 3, 1/0.318^2, 1e10), c(5, 1, 0.01, 2))) {
+        x <- replicate(N, bayesTFR:::rgamma.trunc(cs[1], cs[2], cs[3], cs[4]))
+        stopifnot(all(x >= cs[3] & x <= cs[4]))
+        stopifnot(sum(x == cs[4]) == 0)
+        stopifnot(suppressWarnings(ks.test(x, tg.cdf(cs[1], cs[2], cs[3], cs[4]))$p.value) > 0.001)
     }
     test.ok(test.name)
 }

@@ -32,6 +32,7 @@ if(!cran) {
 	test.buffer.size()
 	test.estimate.ar2.phase3()
 	test.mu.prior.phase3()
+	test.truncated.samplers()
 	test.run.ar2.phase3.simulation()
 	test.run.mcmc.simulation.with.uncertainty(ar.order = 2)
 	test.estimate.momentum.phase3()
