@@ -110,13 +110,13 @@ get.phase3.ar.regressors <- function(f, meta) {
   return(cbind(f[2:n], f[1:(n-1)]))
 }
 
-get.phase3.suff.stats <- function(mcmc) {
+get.phase3.suff.stats <- function(mcmc, countries = seq_len(mcmc$meta$nr.countries)) {
   # Sufficient statistics of the Phase III data of each country for the AR residuals:
   # number of transitions n, sums m (country x column) and cross-products Q (country x column x column)
-  # of the columns of get.phase3.ar.regressors
+  # of the columns of get.phase3.ar.regressors. countries are positions in meta$id_phase3.
   meta <- mcmc$meta
-  C <- meta$nr.countries
-  regs <- lapply(mcmc$observations[seq_len(C)], get.phase3.ar.regressors, meta = meta)
+  C <- length(countries)
+  regs <- lapply(mcmc$observations[countries], get.phase3.ar.regressors, meta = meta)
   q <- ncol(regs[[1]])
   m <- matrix(0, C, q)
   Q <- array(0, c(C, q, q))
@@ -127,10 +127,10 @@ get.phase3.suff.stats <- function(mcmc) {
   return(list(n = sapply(regs, nrow), m = m, Q = Q))
 }
 
-get.phase3.ar.pars.cs <- function(mcmc)
+get.phase3.ar.pars.cs <- function(mcmc, countries = seq_len(mcmc$meta$nr.countries))
   # Matrix of the country AR parameters (country x parameter, as given by get.ar.par.names.phase3)
   return(do.call(cbind, lapply(paste0(get.ar.par.names.phase3(mcmc$meta), '.c'),
-                               function(par) mcmc[[par]][seq_len(mcmc$meta$nr.countries)])))
+                               function(par) mcmc[[par]][countries])))
 
 get.phase3.resid.sums <- function(pars, stats, meta) {
   # For country AR parameters pars (country x parameter), the coefficient k of mu.c in the AR residual
@@ -246,16 +246,18 @@ mcmc3.update.world.noncentered <- function(mcmc, stats = get.phase3.suff.stats(m
   for(i in seq_along(ar.pars)) mcmc[[paste0(ar.pars[i], '.c')]][seq_len(meta$nr.countries)] <- s$pars[,i]
 }
 
-mcmc3.update.cs.pars <- function(mcmc, stats = get.phase3.suff.stats(mcmc)) {
+mcmc3.update.cs.pars <- function(mcmc, stats = get.phase3.suff.stats(mcmc, countries), 
+                                 countries = seq_len(mcmc$meta$nr.countries)) {
   # Update of the country-specific Phase III parameters, i.e. the AR parameters
   # (rho.c for AR(1); alpha1.c, alpha2.c for AR(2); rho.c, beta.c for the momentum model) and mu.c.
   # Each AR parameter is drawn by slice sampling (independently across countries) from its conditional
   # with mu.c integrated out, then mu.c from its full conditional. mcmc is expected to be an environment.
   # Returns the sum of squared residuals and their count, needed for updating sigma.eps.
+  # Only the countries given as positions in meta$id_phase3 are updated.
   meta <- mcmc$meta
   ar.pars <- get.ar.par.names.phase3(meta)
   ar.pars.low <- get.ar.pars.low.phase3(meta)
-  pars <- get.phase3.ar.pars.cs(mcmc)
+  pars <- get.phase3.ar.pars.cs(mcmc, countries)
   for(i in seq_along(ar.pars)) {
     mean <- mcmc[[ar.pars[i]]]
     sd <- mcmc[[paste0('sigma.', ar.pars[i])]]
@@ -268,13 +270,13 @@ mcmc3.update.cs.pars <- function(mcmc, stats = get.phase3.suff.stats(mcmc)) {
     }
     pars[,i] <- slice.sampling.vector(pars[,i], logdensity,
                                       low=if(ar.pars.low[i] < 0) -0.999999 else 0, up=0.999999)
-    mcmc[[paste0(ar.pars[i], '.c')]][seq_len(meta$nr.countries)] <- pars[,i]
+    mcmc[[paste0(ar.pars[i], '.c')]][countries] <- pars[,i]
   }
   sums <- get.phase3.resid.sums(pars, stats, meta)
   post <- get.phase3.mu.c.posterior(mcmc$mu, mcmc$sigma.mu, mcmc$sigma.eps, stats$n, sums)
-  mu.c <- sapply(seq_len(meta$nr.countries), function(country)
+  mu.c <- sapply(seq_along(countries), function(country)
                     rnorm.trunc(mean=post$M[country], sd=1/sqrt(post$P[country]), low=0))
-  mcmc$mu.c[seq_len(meta$nr.countries)] <- mu.c
+  mcmc$mu.c[countries] <- mu.c
   return(list(S.eps = sum(sums$Srr - 2*sums$k*mu.c*sums$Sr + stats$n*(sums$k*mu.c)^2),
               STn = sum(stats$n)))
 }

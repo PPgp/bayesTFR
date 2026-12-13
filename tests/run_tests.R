@@ -47,6 +47,7 @@ if(!cran) {
 	test.run.ar2.phase3.simulation(momentum = TRUE, momentum.lag = 2, momentum.weights = c(0.75, 0.25))
 	test.run.mcmc.simulation.with.uncertainty(momentum = TRUE, momentum.lag = 2, momentum.weights = c(0.75, 0.25))
 	test.mu.fixed.phase3()
+	test.run.thinned.mcmc.extra.with.uncertainty()
 	for (wpp in c(2019, 2024)){
 	    test.run.mcmc.simulation(wpp.year = wpp)
 	    test.run.mcmc.simulation.with.uncertainty(wpp.year = wpp)

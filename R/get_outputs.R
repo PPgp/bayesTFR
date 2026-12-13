@@ -153,7 +153,7 @@ create.thinned.tfr.mcmc <- function(mcmc.set, thin=1, burnin=0, output.dir=NULL,
 	cntries <- if(!is.null(update.with.countries)) update.with.countries else 1:mcmc.set$meta$nr_countries
 	for (country in cntries){
 		country.obj <- get.country.object(country, mcmc.set$meta, index=TRUE)
-		if (country.obj$index %in% mcmc.set$meta$extra)
+		if (is.extra.unaligned(mcmc.set$meta, country.obj$index))
 		{
 		  nr.points.cs <- floor((mcmc.set$meta$extra_iter[country.obj$index]-burnin) / mcmc.set$meta$extra_thin[country.obj$index])
 		  nr.points.cs <- nr.points.cs * length(mcmc.set$mcmc.list)
@@ -166,7 +166,7 @@ create.thinned.tfr.mcmc <- function(mcmc.set, thin=1, burnin=0, output.dir=NULL,
 		}
 		for (par in par.names.cs) {
 		    if(par != "tfr" && ! country.obj$index %in% mcmc.set$meta$id_DL) next
-		  if (country.obj$index %in% mcmc.set$meta$extra)
+		  if (is.extra.unaligned(mcmc.set$meta, country.obj$index))
 		  {
 		    values <- get.tfr.parameter.traces.cs(mcmc.set$mcmc.list, country.obj, par, 
 		                                          burnin=burnin, thinning.index=thin.index.cs)
@@ -901,11 +901,18 @@ get.stored.mcmc.length <- function(mcmc.list, burnin=0) {
 	return(sum(sapply(mcmc.list, get.iter)))
 }
 
+is.extra.unaligned <- function(meta, country.index)
+    # Is it an extra country (run by run.tfr.mcmc.extra with uncertainty) whose stored draws are not aligned
+    # with those of the parent chains? Their number and burnin are then determined by extra_iter and extra_thin.
+    # Aligned extra countries (default since 7.4-7.9108) are treated as countries of the parent simulation.
+    return(!is.null(meta$extra) && country.index %in% meta$extra && !isTRUE(meta$extra_aligned[country.index]))
+
 get.stored.mcmc.length.extra <- function(meta, countries.index = NULL, nr.chains = 1, burnin=0) {
-    if (is.null(meta$extra) || is.null(countries.index) || !any(countries.index %in% meta$extra)) return(NA)
+    if (is.null(meta$extra) || is.null(countries.index) || 
+        !any(sapply(countries.index, is.extra.unaligned, meta = meta))) return(NA)
     stored.iter <- NA
     for (country in countries.index){
-        if(! country %in% meta$extra) next
+        if(!is.extra.unaligned(meta, country)) next
         stored.iter <- min(stored.iter, 
                            floor((meta$extra_iter[country] - burnin) / meta$extra_thin[country]) * nr.chains, na.rm = TRUE)
     }
@@ -925,7 +932,7 @@ do.get.tfr.parameter.traces <- function(is.cs, mcmc.list, par.names, country.obj
 	at.iter <- 1
 	for(mcmc in mcmc.list) {
 		this.thinning.index <- NULL
-		if (!is.null(country.obj) && !is.null(mcmc$meta$extra) && country.obj$index %in% mcmc$meta$extra)
+		if (!is.null(country.obj) && is.extra.unaligned(mcmc$meta, country.obj$index))
 		{
 		  th.burnin <- ceiling(burnin / mcmc$meta$extra_thin[country.obj$index])
 		}
@@ -935,7 +942,7 @@ do.get.tfr.parameter.traces <- function(is.cs, mcmc.list, par.names, country.obj
 		}
 		if(!is.null(thinning.index)) {
 		  step.size <- mcmc$length
-		  if (!is.null(country.obj) && !is.null(mcmc$meta$extra) && country.obj$index %in% mcmc$meta$extra)
+		  if (!is.null(country.obj) && is.extra.unaligned(mcmc$meta, country.obj$index))
 		  {
 		    step.size <- floor(mcmc$meta$extra_iter[country.obj$index] /mcmc$meta$extra_thin[country.obj$index])
 		  }

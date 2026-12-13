@@ -902,6 +902,61 @@ test.reproduce.simulation <- function() {
     unlink(sim.dir, recursive=TRUE)
 }
 
+test.run.thinned.mcmc.extra.with.uncertainty <- function(wpp.year = 2019) {
+    # Extra countries in a thinned simulation with uncertainty: the burnin is given in iterations
+    # of the parent simulation, which must apply to the extra countries too.
+    sim.dir <- tempfile()
+    test.name <- 'running extra countries with uncertainty in a thinned simulation'
+    start.test(test.name, wpp.year)
+    m <- run.tfr.mcmc(iter = 20, thin = 2, nr.chains = 1, output.dir = sim.dir, uncertainty = TRUE,
+                      wpp.year = wpp.year, seed = 1)
+    stopifnot(m$mcmc.list[[1]]$length == 11)
+    countries <- c(124, 840)
+    # Phase III files of the countries that are not run as extra must not change
+    p3.files <- list.files(file.path(sim.dir, "phaseIII", "mc1"), pattern = "_country[0-9]+\\.txt$", full.names = TRUE)
+    p3.files <- p3.files[!grepl(paste0("_country(", paste(countries, collapse = "|"), ")\\.txt$"), p3.files)]
+    stopifnot(length(p3.files) > 0)
+    p3.before <- tools::md5sum(p3.files)
+    m <- run.tfr.mcmc.extra(sim.dir = sim.dir, countries = countries, iso.unbiased = countries,
+                            burnin = 0, uncertainty = TRUE)
+    stopifnot(identical(tools::md5sum(p3.files), p3.before))
+    m <- get.tfr.mcmc(sim.dir)
+    idx <- sapply(countries, function(cntry) get.country.object(cntry, m$meta)$index)
+    stopifnot(all(m$meta$extra_iter[idx] == 22)) # as many stored draws (11) as the parent chain
+    stopifnot(all(m$meta$extra_thin[idx] == 2))
+    stopifnot(all(m$meta$extra_aligned[idx]))
+    stopifnot(file.exists(file.path(sim.dir, "phaseIII", "mc1", "mu.c_country840.txt")))
+    stopifnot(length(readLines(file.path(sim.dir, "phaseIII", "mc1", "mu.c_country840.txt"))) == 11)
+    tr <- get.tfr.parameter.traces.cs(m$mcmc.list, get.country.object(840, m$meta), "tfr", burnin = 0)
+    stopifnot(nrow(tr) == 11)
+    # a burnin of 14 iterations removes the same draws for the extra as for the other countries
+    tr <- get.tfr.parameter.traces.cs(m$mcmc.list, get.country.object(840, m$meta), "tfr", burnin = 14)
+    tr.main <- get.tfr.parameter.traces.cs(m$mcmc.list, get.country.object(566, m$meta), "tfr", burnin = 14)
+    stopifnot(nrow(tr) == 3 && nrow(tr.main) == 3)
+    # a burnin larger than the number of stored draws (11) but smaller than the iterations (20)
+    pred <- tfr.predict(m, burnin = 14, burnin3 = 14, nr.traj = 3, uncertainty = TRUE, verbose = FALSE)
+    stopifnot(!is.null(bayesTFR:::get.trajectories(pred, 840)$trajectories))
+    stopifnot(!any(is.na(bayesTFR:::get.trajectories(pred, 840)$trajectories)))
+    test.ok(test.name)
+    
+    test.name <- 'running extra countries with uncertainty and a different number of iterations'
+    start.test(test.name, wpp.year)
+    m <- run.tfr.mcmc.extra(sim.dir = sim.dir, countries = 840, iso.unbiased = 840, iter = 30,
+                            burnin = 0, uncertainty = TRUE)
+    stopifnot(identical(tools::md5sum(p3.files), p3.before))
+    m <- get.tfr.mcmc(sim.dir)
+    idx <- get.country.object(840, m$meta)$index
+    stopifnot(m$meta$extra_iter[idx] == 30 && m$meta$extra_thin[idx] == 2 && !m$meta$extra_aligned[idx])
+    # 15 stored draws, of which a burnin of 14 iterations removes 7
+    tr <- get.tfr.parameter.traces.cs(m$mcmc.list, get.country.object(840, m$meta), "tfr", burnin = 14)
+    stopifnot(nrow(tr) == 8)
+    pred <- tfr.predict(m, burnin = 14, burnin3 = 14, nr.traj = 3, uncertainty = TRUE, verbose = FALSE, 
+                        replace.output = TRUE)
+    stopifnot(!any(is.na(bayesTFR:::get.trajectories(pred, 840)$trajectories)))
+    test.ok(test.name)
+    unlink(sim.dir, recursive = TRUE)
+}
+
 test.run.mcmc.simulation.with.uncertainty <- function(wpp.year = 2019, ar.order = 1, momentum = FALSE, momentum.lag = 1, 
                                                       momentum.weights = NULL) {
     sim.dir <- tempfile()

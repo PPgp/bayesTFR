@@ -1,3 +1,22 @@
+7.4-7.9108 (2026-12-13)
+-----
+run.tfr.mcmc.extra: the MCMC for the extra countries is now by default aligned with the parent 
+chains. For each stored draw of a parent chain, it runs thin.extra iterations conditioned on the 
+hyperparameters of that draw and stores the last one, so that the i-th stored draw of the extra 
+countries corresponds to the i-th stored draw of the parent simulation (as if they were part of it 
+without influencing the hyperparameters). Previously, the hyperparameters were sampled at random 
+from their posterior pooled over chains. With uncertainty, thin.extra defaults to the thinning 
+interval of the parent simulation (new default thin.extra=NULL), and the same burnin then applies 
+to all countries. This fixes tfr.predict with a thinned parent simulation, which stopped with 
+"Burnin is larger than the data size." (e.g. iter=30000, thin=10, burnin=5000), because the extra 
+MCMC ran as many iterations as the parent chains had stored draws, without thinning. 
+Also with uncertainty, the country-specific Phase III parameters are now estimated and stored only 
+for the extra countries. Previously, those of all Phase III countries were overwritten by draws 
+conditioned on the input TFR (not on the estimated TFR) and on randomly sampled hyperparameters, 
+and were used so in projections. Simulations with extra countries from previous versions are read 
+as before; to benefit from the changes, the parent simulation and the extra countries must be run 
+again.
+
 7.4-7.9107 (2026-12-12)
 -----
 Fixed sampling from truncated distributions in the Phase III MCMC (rnorm.trunc, rgamma.trunc).

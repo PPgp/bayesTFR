@@ -381,7 +381,7 @@ mcmc.continue.chain <- function(chain.id, mcmc.list, iter, verbose=FALSE, verbos
 
 run.tfr.mcmc.extra <- function(sim.dir=file.path(getwd(), 'bayesTFR.output'), 
 								countries = NULL, my.tfr.file = NULL, iter = NULL,
-								thin=1, thin.extra=1, burnin=2000, parallel=FALSE, nr.nodes=NULL, 
+								thin=1, thin.extra=NULL, burnin=2000, parallel=FALSE, nr.nodes=NULL, 
 								my.locations.file = NULL,
 								uncertainty=FALSE, my.tfr.raw.file=NULL, use.wpp.data = TRUE, iso.unbiased=NULL, 
 								covariates=c('source', 'method'), cont_covariates=NULL, source.col.name="source",
@@ -481,6 +481,15 @@ run.tfr.mcmc.extra <- function(sim.dir=file.path(getwd(), 'bayesTFR.output'),
 		return(invisible(mcmc.set))
 	}
 	mcthin <- mcmc.set$mcmc.list[[1]]$thin
+	# By default, the extra MCMC stores as many draws as the parent chains (which include the initial values),
+	# with the thinning of the parent simulation if uncertainty is TRUE (then the stored draws of the extra 
+	# countries are used with the same burnin as the parent simulation, given in its iterations).
+	# In such a case the MCMC is aligned with the parent: the i-th stored draw of the extra countries 
+	# is conditioned on the hyperparameters of the i-th stored draw of the same parent chain.
+	# Otherwise, the hyperparameters are sampled from their posterior distribution.
+	if(is.null(thin.extra)) thin.extra <- if(uncertainty) mcthin else 1
+	if(is.null(iter)) iter <- mcmc.set$mcmc.list[[1]]$length * thin.extra
+	aligned <- all(sapply(mcmc.set$mcmc.list, function(mc) mc$length * thin.extra == iter))
 	total.iter <- mcmc.set$mcmc.list[[1]]$length - get.thinned.burnin(mcmc.set$mcmc.list[[1]], burnin)
 	thin <- max(thin, mcthin)
 	post.idx <- if (thin > mcthin) unique(round(seq(thin, total.iter, by=thin/mcthin)))
@@ -492,14 +501,15 @@ run.tfr.mcmc.extra <- function(sim.dir=file.path(getwd(), 'bayesTFR.output'),
 		chain.list <- bDem.performParallel(nr.nodes, chain.ids, mcmc.run.chain.extra, 
 						initfun=init.nodes, mcmc.list=mcmc.set$mcmc.list, countries=cntries.to.run, 
 						posterior.sample=post.idx, iter=iter, thin = thin.extra, burnin=burnin, verbose=verbose, verbose.iter=verbose.iter, 
-						uncertainty=uncertainty, ...)
+						uncertainty=uncertainty, aligned=aligned, ...)
 		for (i in 1:length(chain.ids))
 			mcmc.set$mcmc.list[[chain.ids[i]]] <- chain.list[[i]]
 	} else { # run chains sequentially
 		for (chain.id in chain.ids) {
 			mcmc.set$mcmc.list[[chain.id]] <- mcmc.run.chain.extra(chain.id, mcmc.set$mcmc.list, 
 												countries=cntries.to.run, posterior.sample=post.idx, iter=iter, thin = thin.extra,
-												burnin=burnin, verbose=verbose, verbose.iter=verbose.iter, uncertainty=uncertainty)
+												burnin=burnin, verbose=verbose, verbose.iter=verbose.iter, uncertainty=uncertainty,
+												aligned=aligned)
 		}
 	}
 	if(uncertainty)
@@ -514,6 +524,8 @@ run.tfr.mcmc.extra <- function(sim.dir=file.path(getwd(), 'bayesTFR.output'),
 	  if (is.null(meta[['extra']])) meta[['extra']] <- c()
 	  if (is.null(meta[['extra_iter']])) meta[['extra_iter']] <- numeric(get.nr.countries(meta))
 	  if (is.null(meta[['extra_thin']])) meta[['extra_thin']] <- numeric(get.nr.countries(meta))
+	  if (is.null(meta[['extra_aligned']])) meta[['extra_aligned']] <- logical(get.nr.countries(meta))
+	  length(meta[['extra_aligned']]) <- get.nr.countries(meta)
 	  if (is.null(meta[['extra_covariates']])) meta[['extra_covariates']] <- list()
 	  if (is.null(meta[['extra_cont_covariates']])) meta[['extra_cont_covariates']] <- list()
 
@@ -523,8 +535,9 @@ run.tfr.mcmc.extra <- function(sim.dir=file.path(getwd(), 'bayesTFR.output'),
 	    if (!is.null(country.idx)) 
 	    {
 	      meta[['extra']] <- c(meta[['extra']], country.idx)
-	      meta[['extra_iter']][country.idx] <- if(is.null(iter)) mcmc.set$mcmc.list[[1]]$length else iter
+	      meta[['extra_iter']][country.idx] <- iter
 	      meta[['extra_thin']][country.idx] <- thin.extra
+	      meta[['extra_aligned']][country.idx] <- aligned
 	      meta[['extra_covariates']][[country.idx]] <- covariates
 	      meta[['extra_cont_covariates']][[country.idx]] <- cont_covariates
 	    }
@@ -543,7 +556,8 @@ run.tfr.mcmc.extra <- function(sim.dir=file.path(getwd(), 'bayesTFR.output'),
 }
 	
 mcmc.run.chain.extra <- function(chain.id, mcmc.list, countries, posterior.sample, 
-												iter=NULL, burnin=2000, thin=1, verbose=FALSE, verbose.iter=100, uncertainty=FALSE) {
+												iter=NULL, burnin=2000, thin=1, verbose=FALSE, verbose.iter=100, uncertainty=FALSE,
+												aligned=FALSE) {
 	cat('\n\nChain nr.', chain.id, '\n')
 	if (verbose)
 		cat('************\n')
@@ -555,7 +569,8 @@ mcmc.run.chain.extra <- function(chain.id, mcmc.list, countries, posterior.sampl
 
 	mcmc <- tfr.mcmc.sampling.extra(mcmc, mcmc.list=mcmc.list, countries=countries, 
 									posterior.sample=posterior.sample, 
-									iter=iter, burnin=burnin, thin=thin, verbose=verbose, verbose.iter=verbose.iter, uncertainty=uncertainty)
+									iter=iter, burnin=burnin, thin=thin, verbose=verbose, verbose.iter=verbose.iter, uncertainty=uncertainty,
+									aligned=aligned, chain.id=chain.id)
 	return(mcmc)
 }
 

@@ -265,8 +265,13 @@ unblock.gtk <- function(option, options.list=NULL) {
 }
 
 tfr.mcmc.sampling.extra <- function(mcmc, mcmc.list, countries, posterior.sample,
-											 iter=NULL, thin = 1, burnin=2000, verbose=FALSE, verbose.iter=100, uncertainty=FALSE) {
+											 iter=NULL, thin = 1, burnin=2000, verbose=FALSE, verbose.iter=100, uncertainty=FALSE,
+											 aligned = FALSE, chain.id = NULL) {
 	#run mcmc sampling for countries given by the index 'countries'
+	# If aligned is TRUE, the hyperparameters are taken in order from the stored draws of the chain chain.id
+	# (each of them for thin iterations), so that the i-th stored draw of the extra countries corresponds
+	# to the i-th stored draw of the parent chain. Otherwise they are sampled from posterior.sample 
+	# (pooled over chains, after burnin).
   nr_simu <- iter
 	if (is.null(iter))
     	nr_simu <- mcmc$length
@@ -290,12 +295,19 @@ tfr.mcmc.sampling.extra <- function(mcmc, mcmc.list, countries, posterior.sample
 	# get values of the hyperparameters (sample from the posterior)
   hyperparameter.names <- tfr.parameter.names(trans=FALSE)
   hyperparameters <- list()
-  sampled.index <- sample(posterior.sample, nr_simu, replace=TRUE)
-  th.burnin <- get.thinned.burnin(mcmc, burnin)
+  if (aligned) {
+    hyper.mcmc.list <- mcmc.list[chain.id]
+    sampled.index <- ceiling(seq_len(nr_simu) / thin)
+    th.burnin <- 0
+  } else {
+    hyper.mcmc.list <- mcmc.list
+    sampled.index <- sample(posterior.sample, nr_simu, replace=TRUE)
+    th.burnin <- get.thinned.burnin(mcmc, burnin)
+  }
   if (uncertainty)
   {
     mcmc3.format <- list()
-    for (i in 1:length(mcmc.list))
+    for (i in seq_along(hyper.mcmc.list))
     {
       mcmc3.format[[i]] <- list()
       mcmc3.format[[i]]$meta$phase <- 3
@@ -303,11 +315,11 @@ tfr.mcmc.sampling.extra <- function(mcmc, mcmc.list, countries, posterior.sample
       mcmc3.format[[i]]$meta$momentum <- mcmc$meta$momentum
       mcmc3.format[[i]]$meta$momentum.lag <- mcmc$meta$momentum.lag
       mcmc3.format[[i]]$meta$momentum.weights <- mcmc$meta$momentum.weights
-      mcmc3.format[[i]]$compression.type <- mcmc.list[[i]]$compression.type
-      mcmc3.format[[i]]$meta$compression.type <- mcmc.list[[i]]$meta$compression.type
-      mcmc3.format[[i]]$meta$output.dir <- file.path(mcmc.list[[i]]$meta$output.dir, 'phaseIII')
-      mcmc3.format[[i]]$output.dir <- mcmc.list[[i]]$output.dir
-      mcmc3.format[[i]]$traces <- mcmc.list[[i]]$traces
+      mcmc3.format[[i]]$compression.type <- hyper.mcmc.list[[i]]$compression.type
+      mcmc3.format[[i]]$meta$compression.type <- hyper.mcmc.list[[i]]$meta$compression.type
+      mcmc3.format[[i]]$meta$output.dir <- file.path(hyper.mcmc.list[[i]]$meta$output.dir, 'phaseIII')
+      mcmc3.format[[i]]$output.dir <- hyper.mcmc.list[[i]]$output.dir
+      mcmc3.format[[i]]$traces <- hyper.mcmc.list[[i]]$traces
       mcmc3.format[[i]] <- structure(mcmc3.format[[i]], class='bayesTFR.mcmc')
     }
     hyperparameter3.names <- tfr3.parameter.names(meta = mcmc$meta)
@@ -328,7 +340,7 @@ tfr.mcmc.sampling.extra <- function(mcmc, mcmc.list, countries, posterior.sample
   else mcmc$rho.phase2 <- NULL
   for (par in hyperparameter.names) {
     hyperparameters[[par]] <- c()
-    for(mc in mcmc.list) {
+    for(mc in hyper.mcmc.list) {
     	if (no.traces.loaded(mc)  || th.burnin < mc$traces.burnin) {
     		traces <- bdem.parameter.traces(mc, par, burnin=th.burnin)
         } else {
@@ -357,6 +369,9 @@ tfr.mcmc.sampling.extra <- function(mcmc, mcmc.list, countries, posterior.sample
 	    mcmc$observations <- ardata
 	    mcmc$length_obs <- Ts
 	  }
+	  # Phase III parameters are updated and stored only for the extra countries 
+	  # (positions in id_phase3); those of the other countries are kept from the parent simulation
+	  phase3.countries <- which(meta$id_phase3 %in% countries)
 	}
 	matrix.name <- ifelse(uncertainty, 'tfr_all', 'tfr_matrix')
 	
@@ -428,7 +443,7 @@ tfr.mcmc.sampling.extra <- function(mcmc, mcmc.list, countries, posterior.sample
                 mcmc.update.U(country, mcenv, matrix.name=matrix.name, rho.phase2=mcenv$rho.phase2)
          } 
  		
- 		    if (uncertainty && (nr.countries > 0))
+ 		    if (uncertainty && (length(phase3.countries) > 0))
  		    {
  		      for (par in hyperparameter3.names) {
  		        if(is.null(dim(hyperparameters[[par]]))) {
@@ -437,7 +452,7 @@ tfr.mcmc.sampling.extra <- function(mcmc, mcmc.list, countries, posterior.sample
  		          mcenv[[par]] <- hyperparameters[[par]][simu,]
  		        }
  		      }
- 		      mcmc3.update.cs.pars(mcenv)
+ 		      mcmc3.update.cs.pars(mcenv, countries = phase3.countries)
  		    }
  		    
  		    if (uncertainty)
@@ -474,8 +489,8 @@ tfr.mcmc.sampling.extra <- function(mcmc, mcmc.list, countries, posterior.sample
          if (simu %% thin == 0){
          store.mcmc(mcmc.orig, append=append, flush.buffer=flush.buffer, countries=countries, 
          				verbose=verbose)
-         if (uncertainty && (length(mcmc.orig$meta$id_phase3)>0)) 
-           store.mcmc3(mcmc.orig, append=append, flush.buffer=flush.buffer, countries=1:length(mcmc.orig$meta$id_phase3), 
+         if (uncertainty && (length(phase3.countries)>0)) 
+           store.mcmc3(mcmc.orig, append=append, flush.buffer=flush.buffer, countries=phase3.countries, 
                                       verbose=verbose)}
          
 	}       # end simu loop MCMC

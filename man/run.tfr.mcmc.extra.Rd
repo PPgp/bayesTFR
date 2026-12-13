@@ -10,7 +10,7 @@ Run MCMC for extra countries, areas or regions. It uses the posterior distributi
 \usage{
 run.tfr.mcmc.extra(sim.dir = file.path(getwd(), "bayesTFR.output"), 
     countries = NULL, my.tfr.file = NULL, 
-    iter = NULL, thin = 1, thin.extra = 1, burnin = 2000,
+    iter = NULL, thin = 1, thin.extra = NULL, burnin = 2000,
     parallel = FALSE, nr.nodes = NULL,  my.locations.file = NULL,
     uncertainty = FALSE, my.tfr.raw.file = NULL, 
     use.wpp.data = TRUE, iso.unbiased = NULL, 
@@ -25,13 +25,13 @@ run.tfr.mcmc.extra(sim.dir = file.path(getwd(), "bayesTFR.output"),
 File name containing user-specified TFR time series for countries for which the simulation should run (see Details below).
 }
   \item{iter}{
-Number of iterations to be used for sampling from the posterior distribution of the hyperparameters. By default, the number of iterations used in the existing simulation is taken.
+Number of iterations of the MCMC for the extra countries. By default it is the number of stored draws of the existing simulation times \code{thin.extra}. See Details.
 }
   \item{thin}{
 Thinning interval for sampling from the posterior distribution of the hyperparameters.
 }
   \item{thin.extra}{
-Thinning interval for the MCMC run for extra countries.
+Thinning interval for the MCMC run for extra countries. By default it is the thinning interval of the existing simulation if \code{uncertainty} is \code{TRUE}, and 1 otherwise.
 }
   \item{burnin}{
 Number of iterations discarded before sampling from the posterior distribution of the hyperparameters. It is also used when computing proposal of gamma covariance matrices (see \code{\link{get.cov.gammas}}).
@@ -56,6 +56,10 @@ Relevant only if \code{parallel} is \code{TRUE}. It gives the number of nodes fo
 }
 \details{
 The function can be used to make predictions for countries, areas or regions (further denoted as \sQuote{countries}) that were not included in the MCMC estimation (invoked by \code{\link{run.tfr.mcmc}}). It creates MCMC traces for country-specific parameters. The purpose of this function is to have country-specific parameters available in order to be able to generate projections for additional countries or their aggregations, without having to re-run the often time-expensive MCMC simulation.
+
+By default (i.e. if \code{iter} is the number of stored draws of the existing simulation times \code{thin.extra}), the MCMC for the extra countries is aligned with the existing chains: it runs \code{thin.extra} iterations for each stored draw of the corresponding chain, conditioned on the hyperparameters of that draw, and stores the last of them. Thus, the i-th stored draw of the extra countries corresponds to the i-th stored draw of the existing simulation, as if the extra countries were part of it without influencing the hyperparameters, and the same \code{burnin} applies to all countries, e.g. in \code{\link{tfr.predict}}. With \code{uncertainty = TRUE}, \code{thin.extra} defaults to the thinning interval of the existing simulation. Otherwise, the hyperparameters are sampled from their posterior distribution (after \code{burnin}, thinned by \code{thin}).
+
+If \code{uncertainty} is \code{TRUE}, the country-specific parameters of the Phase III are estimated and stored only for the extra countries; those of the other countries are kept from the existing simulation.
 
 The set of countries to be considered by this function can be given either by their codes, using the argument \code{countries}, in which case the countries must be included in the UN WPP \code{\link[wpp2019]{tfr}} dataset. Or, it can be given by a user-specific TFR file, using the argument \code{my.tfr.file}. The \code{countries} argument haas a priority over \code{my.tfr.file}.
 
