@@ -16,6 +16,18 @@ conditioned on the input TFR (not on the estimated TFR) and on randomly sampled 
 and were used so in projections. Simulations with extra countries from previous versions are read 
 as before; to benefit from the changes, the parent simulation and the extra countries must be run 
 again.
+Fixed an error in the Phase III MCMC ("NAs are not allowed in subscripted assignments" in
+slice.sampling.vector), which occurred at random when the AR parameter of a country was far in
+the tail of its prior given the world parameters (e.g. a persistence of 0.15 with world
+persistence 0.99 and sd 0.02, as with a noisy series). The joint move of the world parameters
+(introduced in 7.4-7.9107) maps the country AR parameters to their quantiles in the truncated
+normal prior and back; the quantile underflowed to 0 or 1, the parameter came back as -Inf or Inf
+and the next update failed. The quantiles are now computed on the log scale in both tails
+(pnorm.trunc, qnorm.trunc), so that they are recovered exactly; elsewhere the draws are the same
+as before up to rounding, at a few percent more time per Phase III iteration. As a safety net, 
+the move is skipped if the density of the current state is not finite, and slice.sampling.vector 
+treats a NaN density as a rejection and stops with an informative message on non-finite starting 
+values.
 
 7.4-7.9107 (2026-12-12)
 -----

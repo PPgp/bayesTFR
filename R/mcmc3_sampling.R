@@ -211,9 +211,9 @@ mcmc3.update.world.noncentered <- function(mcmc, stats = get.phase3.suff.stats(m
   i.sd <- length(ar.pars) + seq_along(ar.pars)
   pars <- get.phase3.ar.pars.cs(mcmc)
   w0 <- sapply(w.names, function(par) mcmc[[par]])
-  u <- pars
-  for(i in seq_along(ar.pars))
-    u[,i] <- pnorm.trunc(pars[,i], w0[i.mean[i]], w0[i.sd[i]], ar.pars.low[i], 1)
+  # quantiles of the country AR parameters in their priors, on the log scale (see pnorm.trunc)
+  u <- lapply(seq_along(ar.pars), function(i)
+    pnorm.trunc(pars[,i], w0[i.mean[i]], w0[i.sd[i]], ar.pars.low[i], 1))
   to.real <- function(x, r) qlogis((x - r[1])/(r[2] - r[1]))
   from.real <- function(y, r) r[1] + (r[2] - r[1]) * plogis(y)
   update.mu <- is.null(meta$mu.fixed)
@@ -221,8 +221,8 @@ mcmc3.update.world.noncentered <- function(mcmc, stats = get.phase3.suff.stats(m
     # mu, world parameters and country AR parameters given the coordinates y
     mu <- if(update.mu) y[1]*scale.mu else mcmc$mu
     w <- mapply(from.real, y[(update.mu + 1):length(y)], ranges)
-    p <- u
-    for(i in seq_along(ar.pars)) p[,i] <- qnorm.trunc(u[,i], w[i.mean[i]], w[i.sd[i]], ar.pars.low[i], 1)
+    p <- pars
+    for(i in seq_along(ar.pars)) p[,i] <- qnorm.trunc(u[[i]], w[i.mean[i]], w[i.sd[i]], ar.pars.low[i], 1)
     return(list(mu = mu, w = w, pars = p))
   }
   logdensity <- function(y) {
@@ -237,9 +237,15 @@ mcmc3.update.world.noncentered <- function(mcmc, stats = get.phase3.suff.stats(m
              (if(!update.mu || is.null(meta$mu.prior.sd)) 0 else dnorm(s$mu, meta$mu.prior.mean, meta$mu.prior.sd, log=TRUE)))
   }
   y0 <- c(if(update.mu) mcmc$mu/scale.mu, mapply(to.real, w0, ranges))
+  # Safety net: with a non-finite density at the current state, the slice would be unbounded and the
+  # move could send country parameters to non-finite values; it is then skipped. (This should not
+  # happen, as the current state is recovered from y0 by pnorm.trunc and qnorm.trunc.)
+  ld0 <- logdensity(y0)
+  if(!is.finite(ld0)) return(invisible())
   direction <- rnorm(length(y0))
   direction <- direction/sqrt(sum(direction^2))
-  step <- slice.sampling(0, function(x, low, up) logdensity(y0 + x*direction), width, low=-Inf, up=Inf)
+  step <- slice.sampling(0, function(x, low, up) logdensity(y0 + x*direction), width, low=-Inf, up=Inf,
+                         gx0=ld0)
   s <- get.state(y0 + step*direction)
   mcmc$mu <- s$mu
   for(j in seq_along(w.names)) mcmc[[w.names[j]]] <- s$w[j]
@@ -286,6 +292,8 @@ slice.sampling.vector <- function(x0, fun, low, up, maxit=200) {
   # vectorized function fun, on the bounded interval [low, up]. The interval is shrunk
   # from [low, up] on each rejection (Neal 2003, Ann. Statist.), so no stepping out is needed.
   n <- length(x0)
+  if(any(!is.finite(x0)))
+    stop('Non-finite starting value(s) in slice sampling at position(s) ', paste(which(!is.finite(x0)), collapse=', '))
   z <- fun(x0) - rexp(n)
   L <- rep(low, length.out=n)
   R <- rep(up, length.out=n)
@@ -294,7 +302,8 @@ slice.sampling.vector <- function(x0, fun, low, up, maxit=200) {
   for(i in seq_len(maxit)) {
     x[todo] <- runif(sum(todo), L[todo], R[todo])
     fx <- fun(x)
-    todo <- todo & !(!is.na(fx) & fx >= z)
+    accept <- fx >= z
+    todo <- todo & !(accept %in% TRUE) # NA (e.g. a NaN density) is a rejection
     if(!any(todo)) return(x)
     left <- todo & x < x0
     L[left] <- x[left]
@@ -345,17 +354,83 @@ rnorm.trunc <- function(mean, sd, low, high=NA, maxit=10){
   return(pmin(pmax(x, low), high)) # guard against roundoff
 }
 
+.log.pnorm.diff <- function(lo, hi) {
+  # log(pnorm(hi) - pnorm(lo)) for lo <= hi (vectorized), accurate in both tails:
+  # differences of lower-tail probabilities left of 0, of upper-tail probabilities right of 0.
+  lo <- pmin(lo, hi)
+  res <- numeric(max(length(lo), length(hi)))
+  lo <- rep(lo, length.out=length(res))
+  hi <- rep(hi, length.out=length(res))
+  left <- hi <= 0
+  right <- !left & lo >= 0
+  mid <- !left & !right
+  if(any(left)) {
+    lp.hi <- pnorm(hi[left], log.p=TRUE)
+    res[left] <- lp.hi + log1p(-exp(pnorm(lo[left], log.p=TRUE) - lp.hi))
+  }
+  if(any(right)) {
+    lq.lo <- pnorm(lo[right], lower.tail=FALSE, log.p=TRUE)
+    res[right] <- lq.lo + log1p(-exp(pnorm(hi[right], lower.tail=FALSE, log.p=TRUE) - lq.lo))
+  }
+  if(any(mid))
+    res[mid] <- log1p(-pnorm(lo[mid]) - pnorm(hi[mid], lower.tail=FALSE))
+  return(res)
+}
+
+.log.pnorm.diff1 <- function(lo, hi) {
+  # .log.pnorm.diff for scalars, without the overhead of the vectorized version
+  if(hi <= 0) {
+    lp.hi <- pnorm(hi, log.p=TRUE)
+    return(lp.hi + log1p(-exp(pnorm(lo, log.p=TRUE) - lp.hi)))
+  }
+  if(lo >= 0) {
+    lq.lo <- pnorm(lo, lower.tail=FALSE, log.p=TRUE)
+    return(lq.lo + log1p(-exp(pnorm(hi, lower.tail=FALSE, log.p=TRUE) - lq.lo)))
+  }
+  return(log1p(-pnorm(lo) - pnorm(hi, lower.tail=FALSE)))
+}
+
 pnorm.trunc <- function(x, mean, sd, low, high) {
-  # CDF of the normal distribution truncated to [low, high] (mean is expected to be inside, as for the
-  # Phase III priors, so that the probability of [low, high] is not small)
-  pa <- pnorm((low - mean)/sd)
-  return((pnorm((x - mean)/sd) - pa)/(pnorm((high - mean)/sd) - pa))
+  # CDF u of the normal distribution truncated to [low, high], on the log scale and in the tail
+  # where it is accurate: a list with 'lower' (TRUE if u <= 1/2) and 'logp', log(u) if lower,
+  # log(1-u) otherwise. Unlike u itself, it does not underflow when x is far in a tail, e.g. a
+  # country AR parameter many sds away from the world mean, so that qnorm.trunc recovers x.
+  # (Previously u was 0 or 1 there, and its quantile -Inf or Inf.)
+  a <- (low - mean)/sd
+  b <- (high - mean)/sd
+  z <- pmin(pmax((x - mean)/sd, a), b)
+  logZ <- .log.pnorm.diff1(a, b)
+  lu <- .log.pnorm.diff(a, z) - logZ
+  l1u <- .log.pnorm.diff(z, b) - logZ
+  lower <- lu <= l1u
+  # (bounded below so that it stays finite at the bounds of the interval; the quantile is then the bound)
+  return(list(lower = lower, logp = pmax(ifelse(lower, lu, l1u), -.Machine$double.xmax)))
 }
 
 qnorm.trunc <- function(p, mean, sd, low, high) {
-  # Quantile function of the normal distribution truncated to [low, high] (see pnorm.trunc)
-  pa <- pnorm((low - mean)/sd)
-  return(mean + sd*qnorm(pa + p*(pnorm((high - mean)/sd) - pa)))
+  # Quantile function of the normal distribution truncated to [low, high], inverse of pnorm.trunc
+  # (p is its result). As mean is inside [low, high] (as for the Phase III priors), the quantile
+  # is in the tail where its probability is accurate. Written for speed, as it is evaluated for
+  # all countries at each step of the slice sampling in mcmc3.update.world.noncentered.
+  a <- (low - mean)/sd
+  b <- (high - mean)/sd
+  logZ <- .log.pnorm.diff1(a, b)
+  lower <- p$lower
+  z <- numeric(length(lower))
+  # log(exp(l1) + exp(l2)) for scalar l1 and vector l2 (finite, see pnorm.trunc)
+  lse <- function(l1, l2) {
+    d <- l2 - l1
+    return(l1 + (d + abs(d))/2 + log1p(exp(-abs(d))))
+  }
+  if(any(lower)) # pnorm(z) = pnorm(a) + u Z
+    z[lower] <- qnorm(lse(pnorm(a, log.p=TRUE), p$logp[lower] + logZ), log.p=TRUE)
+  if(!all(lower)) # 1 - pnorm(z) = 1 - pnorm(b) + (1 - u) Z
+    z[!lower] <- qnorm(lse(pnorm(b, lower.tail=FALSE, log.p=TRUE), p$logp[!lower] + logZ),
+                       lower.tail=FALSE, log.p=TRUE)
+  x <- mean + sd*z
+  x[x < low] <- low # guard against roundoff
+  x[x > high] <- high
+  return(x)
 }
 
 dnorm.trunc<-function(x,mean,sd,low,high){
@@ -385,10 +460,11 @@ rgamma.trunc <- function(shape, rate, low, high=NA, maxit=10){
   return(min(max(x, low), high)) # guard against roundoff
 }
 
-slice.sampling <- function(x0, fun, width,  ..., low, up, maxit=50) {
-	# Slightly modified version of 
+slice.sampling <- function(x0, fun, width,  ..., low, up, maxit=50, gx0=NULL) {
+	# Slightly modified version of
 	# http://www.cs.toronto.edu/~radford/ftp/slice-R-prog (Radford M. Neal, 17 March 2008)
-	gx0 <- fun(x0, ..., low=low, up=up)
+	# gx0 is fun(x0) if already known.
+	if(is.null(gx0)) gx0 <- fun(x0, ..., low=low, up=up)
 	z <- gx0 - rexp(1) # slice S={x: z < gx0}
 	L <- x0 - runif(1, 0, width)
 	R <- L + width # should guarantee that x0 is in [L,R], even with roundoff

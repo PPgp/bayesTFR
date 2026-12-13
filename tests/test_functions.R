@@ -1471,6 +1471,53 @@ test.mu.prior.phase3 <- function() {
     test.ok(test.name)
 }
 
+test.phase3.outlier.country <- function() {
+    # A country AR parameter many sds away from the world mean (e.g. persistence 0.15 when the world
+    # persistence is 0.99 with sd 0.02) made its quantile in the non-centered move underflow to 0,
+    # so that the move set it to -Inf and the next update stopped with an error in slice sampling.
+    test.name <- 'Phase III sampler with a country far in the tail of the world distribution'
+    start.test(test.name)
+    # the quantiles are recovered in both tails
+    pt <- bayesTFR:::pnorm.trunc; qt <- bayesTFR:::qnorm.trunc
+    for(cs in list(c(0.15, 0.99, 0.02, 0), c(0.15, 0.99, 1e-5, 0), c(0.999999, 0.5, 1e-4, 0),
+                   c(0.6, 0.5, 0.001, 0), c(0.9, 0.95, 0.05, 0), c(-0.5, 0.3, 0.01, -1), c(0, 0.99, 0.02, 0))) {
+        p <- pt(cs[1], cs[2], cs[3], cs[4], 1)
+        stopifnot(is.finite(p$logp), abs(qt(p, cs[2], cs[3], cs[4], 1) - cs[1]) < 1e-8)
+    }
+    p <- pt(c(0.9, 0.97), 0.95, 0.05, 0, 1)
+    u <- (pnorm(c(-1, 0.4)) - pnorm(-19))/(pnorm(1) - pnorm(-19))
+    stopifnot(identical(p$lower, c(TRUE, FALSE)), abs(exp(p$logp) - c(u[1], 1 - u[2])) < 1e-12)
+    # the sampler runs with such a country and keeps all parameters finite
+    set.seed(1)
+    C <- 6; Tn <- 30; sigma.eps <- 0.05
+    rho.c <- c(0.99, 0.98, 0.99, 0.97, 0.99, 0.15)
+    level <- c(1.2, 1.4, 1, 1.5, 1.3, 1.65)
+    obs <- lapply(1:C, function(country) {
+        f <- rep(1.8, Tn)
+        for(t in 2:Tn) f[t] <- level[country] + rho.c[country]*(f[t-1] - level[country]) + rnorm(1, 0, sigma.eps)
+        f })
+    meta <- list(nr.countries=C, mu.prior.range=c(0, 2.1), rho.prior.range=c(0, 1-.Machine$double.xmin),
+                 sigma.mu.prior.range=c(1e-5, 0.318), sigma.rho.prior.range=c(1e-5, 0.289),
+                 sigma.eps.prior.range=c(1e-5, 0.5))
+    mc <- as.environment(list(meta=meta, observations=obs, mu=1.3, sigma.mu=0.2, sigma.eps=sigma.eps,
+                              rho=0.99, sigma.rho=0.02, rho.c=rho.c, mu.c=level))
+    stats <- bayesTFR:::get.phase3.suff.stats(mc)
+    # the non-centered move is made (not skipped) and keeps the country parameters finite
+    moved <- 0
+    for(i in 1:200) {
+        mu0 <- mc$mu
+        bayesTFR:::mcmc3.update.world.noncentered(mc, stats)
+        stopifnot(all(is.finite(mc$rho.c)), all(mc$rho.c >= 0 & mc$rho.c < 1))
+        moved <- moved + (mc$mu != mu0)
+    }
+    stopifnot(moved > 100)
+    for(i in 1:500) {
+        bayesTFR:::one.step.mcmc3.sampling(mc)
+        stopifnot(all(is.finite(c(mc$mu, mc$rho, mc$sigma.rho, mc$sigma.mu, mc$sigma.eps, mc$rho.c, mc$mu.c))))
+    }
+    test.ok(test.name)
+}
+
 test.truncated.samplers <- function() {
     # Check rnorm.trunc and rgamma.trunc against their exact distributions, including intervals 
     # with low probability, where the draw is made by inversion after the rejection trials fail.

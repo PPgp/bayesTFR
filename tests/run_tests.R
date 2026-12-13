@@ -33,6 +33,7 @@ if(!cran) {
 	test.estimate.ar2.phase3()
 	test.mu.prior.phase3()
 	test.truncated.samplers()
+	test.phase3.outlier.country()
 	test.run.ar2.phase3.simulation()
 	test.run.mcmc.simulation.with.uncertainty(ar.order = 2)
 	test.estimate.momentum.phase3()
