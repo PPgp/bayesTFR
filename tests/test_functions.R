@@ -902,6 +902,61 @@ test.reproduce.simulation <- function() {
     unlink(sim.dir, recursive=TRUE)
 }
 
+test.run.thinned.mcmc.extra.with.uncertainty <- function(wpp.year = 2019) {
+    # Extra countries in a thinned simulation with uncertainty: the burnin is given in iterations
+    # of the parent simulation, which must apply to the extra countries too.
+    sim.dir <- tempfile()
+    test.name <- 'running extra countries with uncertainty in a thinned simulation'
+    start.test(test.name, wpp.year)
+    m <- run.tfr.mcmc(iter = 20, thin = 2, nr.chains = 1, output.dir = sim.dir, uncertainty = TRUE,
+                      wpp.year = wpp.year, seed = 1)
+    stopifnot(m$mcmc.list[[1]]$length == 11)
+    countries <- c(124, 840)
+    # Phase III files of the countries that are not run as extra must not change
+    p3.files <- list.files(file.path(sim.dir, "phaseIII", "mc1"), pattern = "_country[0-9]+\\.txt$", full.names = TRUE)
+    p3.files <- p3.files[!grepl(paste0("_country(", paste(countries, collapse = "|"), ")\\.txt$"), p3.files)]
+    stopifnot(length(p3.files) > 0)
+    p3.before <- tools::md5sum(p3.files)
+    m <- run.tfr.mcmc.extra(sim.dir = sim.dir, countries = countries, iso.unbiased = countries,
+                            burnin = 0, uncertainty = TRUE)
+    stopifnot(identical(tools::md5sum(p3.files), p3.before))
+    m <- get.tfr.mcmc(sim.dir)
+    idx <- sapply(countries, function(cntry) get.country.object(cntry, m$meta)$index)
+    stopifnot(all(m$meta$extra_iter[idx] == 22)) # as many stored draws (11) as the parent chain
+    stopifnot(all(m$meta$extra_thin[idx] == 2))
+    stopifnot(all(m$meta$extra_aligned[idx]))
+    stopifnot(file.exists(file.path(sim.dir, "phaseIII", "mc1", "mu.c_country840.txt")))
+    stopifnot(length(readLines(file.path(sim.dir, "phaseIII", "mc1", "mu.c_country840.txt"))) == 11)
+    tr <- get.tfr.parameter.traces.cs(m$mcmc.list, get.country.object(840, m$meta), "tfr", burnin = 0)
+    stopifnot(nrow(tr) == 11)
+    # a burnin of 14 iterations removes the same draws for the extra as for the other countries
+    tr <- get.tfr.parameter.traces.cs(m$mcmc.list, get.country.object(840, m$meta), "tfr", burnin = 14)
+    tr.main <- get.tfr.parameter.traces.cs(m$mcmc.list, get.country.object(566, m$meta), "tfr", burnin = 14)
+    stopifnot(nrow(tr) == 3 && nrow(tr.main) == 3)
+    # a burnin larger than the number of stored draws (11) but smaller than the iterations (20)
+    pred <- tfr.predict(m, burnin = 14, burnin3 = 14, nr.traj = 3, uncertainty = TRUE, verbose = FALSE)
+    stopifnot(!is.null(bayesTFR:::get.trajectories(pred, 840)$trajectories))
+    stopifnot(!any(is.na(bayesTFR:::get.trajectories(pred, 840)$trajectories)))
+    test.ok(test.name)
+    
+    test.name <- 'running extra countries with uncertainty and a different number of iterations'
+    start.test(test.name, wpp.year)
+    m <- run.tfr.mcmc.extra(sim.dir = sim.dir, countries = 840, iso.unbiased = 840, iter = 30,
+                            burnin = 0, uncertainty = TRUE)
+    stopifnot(identical(tools::md5sum(p3.files), p3.before))
+    m <- get.tfr.mcmc(sim.dir)
+    idx <- get.country.object(840, m$meta)$index
+    stopifnot(m$meta$extra_iter[idx] == 30 && m$meta$extra_thin[idx] == 2 && !m$meta$extra_aligned[idx])
+    # 15 stored draws, of which a burnin of 14 iterations removes 7
+    tr <- get.tfr.parameter.traces.cs(m$mcmc.list, get.country.object(840, m$meta), "tfr", burnin = 14)
+    stopifnot(nrow(tr) == 8)
+    pred <- tfr.predict(m, burnin = 14, burnin3 = 14, nr.traj = 3, uncertainty = TRUE, verbose = FALSE, 
+                        replace.output = TRUE)
+    stopifnot(!any(is.na(bayesTFR:::get.trajectories(pred, 840)$trajectories)))
+    test.ok(test.name)
+    unlink(sim.dir, recursive = TRUE)
+}
+
 test.run.mcmc.simulation.with.uncertainty <- function(wpp.year = 2019, ar.order = 1, momentum = FALSE, momentum.lag = 1, 
                                                       momentum.weights = NULL) {
     sim.dir <- tempfile()
@@ -955,6 +1010,12 @@ test.run.mcmc.simulation.with.uncertainty <- function(wpp.year = 2019, ar.order 
     stopifnot(bayesTFR:::is.momentum.phase3(m3$meta) == momentum)
     stopifnot(identical(bayesTFR:::get.momentum.weights.phase3(m3$meta), momentum.weights))
     stopifnot(all(tfr3.parameter.names(meta = m3$meta) %in% colnames(get.tfr3.parameter.traces(m3$mcmc.list))))
+    if(ar.order > 1) { # Phase III data start with the last Phase II values
+        id3 <- m$meta$id_phase3
+        stopifnot(all(bayesTFR:::get.phase3.ar.start(m$meta, id3) == m$meta$lambda_c[id3] - ar.order + 1))
+        stopifnot(all(sapply(m$mcmc.list[[1]]$observations, length) == m$meta$T_end_c[id3] - m$meta$lambda_c[id3] + ar.order))
+        stopifnot(all(m$meta$T_end_c[id3] - m$meta$lambda_c[id3] >= 1))
+    }
     test.ok(test.name)
     
     # run prediction
@@ -1281,6 +1342,18 @@ test.momentum.lag.phase3.errors <- function(weights = NULL) {
         stopifnot(all.equal(bayesTFR:::get.eps.phase3.year(mcmc, year.ind, par3, 1:2, prop, year.ind + 1 - k),
                             c(expected(tfr.k[,1], 1.2, 0.9, 0.3, year.ind), expected(tfr.k[,2], 1.4, 0.95, 0.5, year.ind))))
     }
+    # with the last Phase II values as lags, every Phase III transition is modeled
+    mcmc$meta$phase3.ar.start <- bayesTFR:::compute.phase3.ar.start(meta$lambda_c, p, tfr = tfr)
+    stopifnot(all(mcmc$meta$phase3.ar.start == lambda - L))
+    eps <- bayesTFR:::get.eps.phase3(mcmc, 1, idx)
+    stopifnot(all.equal(eps, expected(tfr[,1], 1.2, 0.9, 0.3, idx)))
+    stopifnot(identical(bayesTFR:::get.ar.phase3.countries(mcmc, lambda, 1:2), 1:2))
+    stopifnot(identical(bayesTFR:::get.phase3.observations(mcmc$meta, 2, T_end = Tn), tfr[(lambda - L):Tn, 2]))
+    # the start is moved forward if a lag is missing
+    tfr.na <- tfr; tfr.na[lambda - 2, 1] <- NA
+    stopifnot(all(bayesTFR:::compute.phase3.ar.start(meta$lambda_c, p, tfr = tfr.na) == c(lambda - 1, lambda - L)))
+    stopifnot(all(bayesTFR:::compute.phase3.ar.start(meta$lambda_c, p, phase2.lags = FALSE) == lambda))
+    stopifnot(all(bayesTFR:::compute.phase3.ar.start(c(2, 10), p) == c(1, 10 - L)))
     test.ok(test.name)
 }
 
@@ -1299,10 +1372,14 @@ test.run.ar2.phase3.simulation <- function(wpp.year = 2019, momentum = FALSE, mo
     stopifnot(bayesTFR:::get.ar.order.phase3(m3$meta) == ar.order)
     stopifnot(m3$mcmc.list[[1]]$finished.iter == 20)
     stopifnot(bayesTFR:::tfr.set.identical(m3, get.tfr3.mcmc(sim.dir), include.output.dir=FALSE))
-    # countries need at least ar.order + 1 Phase III observations
+    # the first Phase III transitions are conditioned on the last Phase II values: 
+    # all countries with at least two Phase III observations are included
     stopifnot(m3$meta$nr.countries > 0)
-    stopifnot(all(m$meta$T_end_c[m3$meta$id_phase3] - m$meta$lambda_c[m3$meta$id_phase3] >= ar.order))
-    stopifnot(m3$meta$nr.countries < sum(m$meta$lambda_c < m$meta$T_end_c))
+    nrest <- 1:get.nrest.countries(m$meta)
+    stopifnot(m3$meta$nr.countries == sum(m$meta$lambda_c[nrest] < m$meta$T_end_c[nrest]))
+    id3 <- m3$meta$id_phase3
+    stopifnot(all(m3$meta$phase3.ar.start[id3] == m$meta$lambda_c[id3] - ar.order + 1))
+    stopifnot(all(sapply(m3$mcmc.list[[1]]$observations, length) == m$meta$T_end_c[id3] - m$meta$lambda_c[id3] + ar.order))
     traces <- get.tfr3.parameter.traces(m3$mcmc.list, burnin=5)
     stopifnot(all(c(ar.pars, paste0('sigma.', ar.pars)) %in% colnames(traces)))
     stopifnot(all(traces[,ar.pars[1]] >= 0 & traces[,ar.pars[1]] <= 1))
@@ -1325,6 +1402,17 @@ test.run.ar2.phase3.simulation <- function(wpp.year = 2019, momentum = FALSE, mo
     stopifnot(!any(is.na(pred$quantiles[m3$meta$id_phase3,,])))
     pred <- tfr.predict(m, burnin=0, burnin3=5, use.correlation=TRUE, verbose=FALSE, replace.output=TRUE)
     stopifnot(!any(is.na(pred$quantiles[m3$meta$id_phase3,,])))
+    test.ok(test.name)
+    
+    test.name <- paste0('running Phase III MCMC with AR(', ar.order, ') conditioned on the first Phase III observations')
+    start.test(test.name, wpp.year)
+    m3 <- run.tfr3.mcmc(sim.dir=sim.dir, iter=10, thin=1, nr.chains=1, ar.order=2, momentum=momentum, momentum.lag=momentum.lag,
+                        momentum.weights=momentum.weights, phase2.lags=FALSE, replace.output=TRUE)
+    # countries need at least ar.order + 1 Phase III observations
+    stopifnot(m3$meta$nr.countries > 0)
+    stopifnot(all(m$meta$T_end_c[m3$meta$id_phase3] - m$meta$lambda_c[m3$meta$id_phase3] >= ar.order))
+    stopifnot(m3$meta$nr.countries < sum(m$meta$lambda_c < m$meta$T_end_c))
+    stopifnot(all(bayesTFR:::get.phase3.ar.start(m3$meta, m3$meta$id_phase3) == m$meta$lambda_c[m3$meta$id_phase3]))
     test.ok(test.name)
     unlink(sim.dir, recursive=TRUE)
 }
@@ -1427,23 +1515,109 @@ test.mu.sample.phase3 <- function(wpp.year = 2019) {
 }
 
 test.mu.prior.phase3 <- function() {
-    # Check the MH update of the Phase III world mean mu against its exact posterior 
-    # for the uniform and the truncated normal prior
+    # Check the update of the Phase III world mean mu, which integrates out mu.c, against its exact 
+    # conditional posterior (computed by numerical integration over mu.c) for the uniform and 
+    # the truncated normal prior
     test.name <- 'updating Phase III mu with uniform and truncated normal prior'
     start.test(test.name)
     set.seed(1)
-    mu.c <- c(0.2, 0.35, 0.5, 0.6, 0.8, 0.9, 1.1, 1.3); s <- 0.5
+    C <- 8; Tn <- 10; s <- 0.3; sigma.eps <- 0.1
+    rho.c <- c(0.5, 0.7, 0.8, 0.9, 0.95, 0.97, 0.99, 0.6)
+    level <- c(0.4, 0.6, 0.8, 1, 1.2, 1.5, 1.8, 2)
+    obs <- lapply(1:C, function(country) {
+        f <- rep(2.5, Tn)
+        for(t in 2:Tn) f[t] <- level[country] + rho.c[country]*(f[t-1] - level[country]) + rnorm(1, 0, sigma.eps)
+        f })
+    log.marg <- function(m) sum(sapply(1:C, function(country) {
+        f <- obs[[country]]; r <- f[-1] - rho.c[country]*f[-Tn]
+        g <- function(x) sapply(x, function(xx) exp(sum(dnorm(r, (1-rho.c[country])*xx, sigma.eps, log=TRUE)) + 50)) * 
+                            dnorm(x, m, s)/pnorm(m/s)
+        log(integrate(g, 0, Inf, rel.tol=1e-8)$value) }))
     for(pr in list(list(range=c(0, 2.1)), list(range=c(0.5, 2.1), m=1.1, sd=0.3))) {
-        mc <- as.environment(list(meta=list(nr.countries=length(mu.c), mu.prior.range=pr$range, 
+        mc <- as.environment(list(meta=list(nr.countries=C, mu.prior.range=pr$range, 
                                             mu.prior.mean=pr$m, mu.prior.sd=pr$sd),
-                                  mu=1, sigma.mu=s, mu.c=mu.c))
-        draws <- sapply(1:20000, function(i) {bayesTFR:::mcmc3.update.mu(mc); mc$mu})
-        g <- seq(pr$range[1], pr$range[2], length=4001)
-        lp <- sapply(g, function(m) sum(dnorm(mu.c, m, s, log=TRUE)) - length(mu.c)*pnorm(m/s, log.p=TRUE)) +
-            (if(is.null(pr$m)) 0 else dnorm(g, pr$m, pr$sd, log=TRUE))
+                                  observations=obs, mu=1, sigma.mu=s, sigma.eps=sigma.eps, rho.c=rho.c, mu.c=level))
+        stats <- bayesTFR:::get.phase3.suff.stats(mc)
+        draws <- sapply(1:10000, function(i) {bayesTFR:::mcmc3.update.mu(mc, stats); mc$mu})
+        g <- seq(pr$range[1], pr$range[2], length=401)
+        lp <- sapply(g, log.marg) + (if(is.null(pr$m)) 0 else dnorm(g, pr$m, pr$sd, log=TRUE))
         p <- exp(lp - max(lp)); p <- p/sum(p)
-        stopifnot(abs(mean(draws) - sum(p*g)) < 0.01)
+        post.mean <- sum(p*g); post.sd <- sqrt(sum(p*(g - post.mean)^2))
+        stopifnot(abs(mean(draws) - post.mean) < 0.05*post.sd + 0.002)
+        stopifnot(abs(sd(draws) - post.sd) < 0.05*post.sd)
         stopifnot(all(draws >= pr$range[1] & draws <= pr$range[2]))
+    }
+    test.ok(test.name)
+}
+
+test.phase3.outlier.country <- function() {
+    # A country AR parameter many sds away from the world mean (e.g. persistence 0.15 when the world
+    # persistence is 0.99 with sd 0.02) made its quantile in the non-centered move underflow to 0,
+    # so that the move set it to -Inf and the next update stopped with an error in slice sampling.
+    test.name <- 'Phase III sampler with a country far in the tail of the world distribution'
+    start.test(test.name)
+    # the quantiles are recovered in both tails
+    pt <- bayesTFR:::pnorm.trunc; qt <- bayesTFR:::qnorm.trunc
+    for(cs in list(c(0.15, 0.99, 0.02, 0), c(0.15, 0.99, 1e-5, 0), c(0.999999, 0.5, 1e-4, 0),
+                   c(0.6, 0.5, 0.001, 0), c(0.9, 0.95, 0.05, 0), c(-0.5, 0.3, 0.01, -1), c(0, 0.99, 0.02, 0))) {
+        p <- pt(cs[1], cs[2], cs[3], cs[4], 1)
+        stopifnot(is.finite(p$logp), abs(qt(p, cs[2], cs[3], cs[4], 1) - cs[1]) < 1e-8)
+    }
+    p <- pt(c(0.9, 0.97), 0.95, 0.05, 0, 1)
+    u <- (pnorm(c(-1, 0.4)) - pnorm(-19))/(pnorm(1) - pnorm(-19))
+    stopifnot(identical(p$lower, c(TRUE, FALSE)), abs(exp(p$logp) - c(u[1], 1 - u[2])) < 1e-12)
+    # the sampler runs with such a country and keeps all parameters finite
+    set.seed(1)
+    C <- 6; Tn <- 30; sigma.eps <- 0.05
+    rho.c <- c(0.99, 0.98, 0.99, 0.97, 0.99, 0.15)
+    level <- c(1.2, 1.4, 1, 1.5, 1.3, 1.65)
+    obs <- lapply(1:C, function(country) {
+        f <- rep(1.8, Tn)
+        for(t in 2:Tn) f[t] <- level[country] + rho.c[country]*(f[t-1] - level[country]) + rnorm(1, 0, sigma.eps)
+        f })
+    meta <- list(nr.countries=C, mu.prior.range=c(0, 2.1), rho.prior.range=c(0, 1-.Machine$double.xmin),
+                 sigma.mu.prior.range=c(1e-5, 0.318), sigma.rho.prior.range=c(1e-5, 0.289),
+                 sigma.eps.prior.range=c(1e-5, 0.5))
+    mc <- as.environment(list(meta=meta, observations=obs, mu=1.3, sigma.mu=0.2, sigma.eps=sigma.eps,
+                              rho=0.99, sigma.rho=0.02, rho.c=rho.c, mu.c=level))
+    stats <- bayesTFR:::get.phase3.suff.stats(mc)
+    # the non-centered move is made (not skipped) and keeps the country parameters finite
+    moved <- 0
+    for(i in 1:200) {
+        mu0 <- mc$mu
+        bayesTFR:::mcmc3.update.world.noncentered(mc, stats)
+        stopifnot(all(is.finite(mc$rho.c)), all(mc$rho.c >= 0 & mc$rho.c < 1))
+        moved <- moved + (mc$mu != mu0)
+    }
+    stopifnot(moved > 100)
+    for(i in 1:500) {
+        bayesTFR:::one.step.mcmc3.sampling(mc)
+        stopifnot(all(is.finite(c(mc$mu, mc$rho, mc$sigma.rho, mc$sigma.mu, mc$sigma.eps, mc$rho.c, mc$mu.c))))
+    }
+    test.ok(test.name)
+}
+
+test.truncated.samplers <- function() {
+    # Check rnorm.trunc and rgamma.trunc against their exact distributions, including intervals 
+    # with low probability, where the draw is made by inversion after the rejection trials fail.
+    # Previously, a draw inside the interval made at the last rejection trial was replaced by a bound.
+    test.name <- 'sampling from truncated normal and gamma distributions'
+    start.test(test.name)
+    set.seed(1)
+    N <- 5000
+    tn.cdf <- function(m, s, l, h) function(q) (pnorm(q, m, s) - pnorm(l, m, s))/(pnorm(h, m, s) - pnorm(l, m, s))
+    for(cs in list(c(1, 0.3, 0, Inf), c(1.05, 0.02, 0, 0.999999), c(-3, 0.5, 0, Inf), c(0.5, 0.3, -1, 1))) {
+        x <- replicate(N, bayesTFR:::rnorm.trunc(cs[1], cs[2], cs[3], if(is.infinite(cs[4])) NA else cs[4]))
+        stopifnot(all(x >= cs[3] & x <= cs[4]))
+        stopifnot(suppressWarnings(ks.test(x, tn.cdf(cs[1], cs[2], cs[3], cs[4]))$p.value) > 0.001)
+    }
+    tg.cdf <- function(a, r, l, h) function(q) (pgamma(q, a, r) - pgamma(l, a, r))/(pgamma(h, a, r) - pgamma(l, a, r))
+    # the first case is the precision of sigma.mu in Phase III with a binding upper bound on sigma.mu
+    for(cs in list(c(41.5, 8, 1/0.318^2, 1e10), c(41.5, 3, 1/0.318^2, 1e10), c(5, 1, 0.01, 2))) {
+        x <- replicate(N, bayesTFR:::rgamma.trunc(cs[1], cs[2], cs[3], cs[4]))
+        stopifnot(all(x >= cs[3] & x <= cs[4]))
+        stopifnot(sum(x == cs[4]) == 0)
+        stopifnot(suppressWarnings(ks.test(x, tg.cdf(cs[1], cs[2], cs[3], cs[4]))$p.value) > 0.001)
     }
     test.ok(test.name)
 }

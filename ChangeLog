@@ -1,3 +1,68 @@
+7.4-7.9108 (2026-12-13)
+-----
+run.tfr.mcmc.extra: the MCMC for the extra countries is now by default aligned with the parent 
+chains. For each stored draw of a parent chain, it runs thin.extra iterations conditioned on the 
+hyperparameters of that draw and stores the last one, so that the i-th stored draw of the extra 
+countries corresponds to the i-th stored draw of the parent simulation (as if they were part of it 
+without influencing the hyperparameters). Previously, the hyperparameters were sampled at random 
+from their posterior pooled over chains. With uncertainty, thin.extra defaults to the thinning 
+interval of the parent simulation (new default thin.extra=NULL), and the same burnin then applies 
+to all countries. This fixes tfr.predict with a thinned parent simulation, which stopped with 
+"Burnin is larger than the data size." (e.g. iter=30000, thin=10, burnin=5000), because the extra 
+MCMC ran as many iterations as the parent chains had stored draws, without thinning. 
+Also with uncertainty, the country-specific Phase III parameters are now estimated and stored only 
+for the extra countries. Previously, those of all Phase III countries were overwritten by draws 
+conditioned on the input TFR (not on the estimated TFR) and on randomly sampled hyperparameters, 
+and were used so in projections. Simulations with extra countries from previous versions are read 
+as before; to benefit from the changes, the parent simulation and the extra countries must be run 
+again.
+Fixed an error in the Phase III MCMC ("NAs are not allowed in subscripted assignments" in
+slice.sampling.vector), which occurred at random when the AR parameter of a country was far in
+the tail of its prior given the world parameters (e.g. a persistence of 0.15 with world
+persistence 0.99 and sd 0.02, as with a noisy series). The joint move of the world parameters
+(introduced in 7.4-7.9107) maps the country AR parameters to their quantiles in the truncated
+normal prior and back; the quantile underflowed to 0 or 1, the parameter came back as -Inf or Inf
+and the next update failed. The quantiles are now computed on the log scale in both tails
+(pnorm.trunc, qnorm.trunc), so that they are recovered exactly; elsewhere the draws are the same
+as before up to rounding, at a few percent more time per Phase III iteration. As a safety net, 
+the move is skipped if the density of the current state is not finite, and slice.sampling.vector 
+treats a NaN density as a rejection and stops with an informative message on non-finite starting 
+values.
+
+7.4-7.9107 (2026-12-12)
+-----
+Fixed sampling from truncated distributions in the Phase III MCMC (rnorm.trunc, rgamma.trunc).
+After 10 rejection trials, the draw was replaced by a bound of the interval, even when the 10th 
+trial was inside it. For sigma.mu, whose posterior often reaches its upper prior bound, this sent 
+sigma.mu to its lower bound (1e-5) from where it recovered only slowly, so that sigma.mu was 
+heavily biased towards zero and the world mu mixed poorly. The samplers are now exact: if the 
+rejection trials fail, the draw is made by inversion of the CDF. Also corrected the acceptance 
+probability of sigma.mu, which used the variance in place of the standard deviation
+(negligible unless mu is close to zero).
+Improved mixing of the Phase III MCMC, in particular of the world mean mu. With persistence close to
+one, the country means mu.c are weakly identified, so that mu.c, the country AR parameters and mu
+were strongly dependent. The sampler is now partially collapsed: given the AR parameters, the
+likelihood of mu.c is normal and mu.c is integrated out analytically when updating mu, sigma.mu
+and the country AR parameters (the latter by slice sampling, vectorized over countries), and drawn
+afterwards. In addition, each iteration makes a joint move of mu and the world AR parameters and
+their standard deviations, along which the country AR parameters keep their quantiles in their
+priors (non-centered parametrization). In an AR(1) estimation with persistence around 0.98, the
+effective sample size of mu per unit of computing time increased about 20 times. Applies to AR(1),
+AR(2) and the momentum model. Results of a given seed differ from previous versions.
+
+7.4-7.9106 (2026-12-11)
+-----
+Phase III AR(p) with p > 1 (ar.order = 2 or momentum): the lags of the first p-1 Phase III 
+transitions are now the TFR values of the last Phase II years, so that every Phase III transition 
+is modeled, in the estimation as in the projections. Previously the process was conditioned on the 
+first p Phase III values: with uncertainty, the TFR of these years was then held only by its 
+observations and could drift without bound in years without observation, and countries with fewer 
+than p+1 Phase III observations were excluded from the Phase III estimation. Now all countries with 
+at least two Phase III observations are included, as for AR(1). The previous behavior is available 
+with phase2.lags = FALSE in run.tfr3.mcmc (or item phase2.lags in phase3.parameter of run.tfr.mcmc); 
+simulations of earlier versions keep it, also in run.tfr.mcmc.extra.
+The summary of Phase III MCMCs counts the modeled transitions of AR(p) processes.
+
 7.4-7.91xx (2026-11-06)
 -----
 Phase III can be modeled as an AR(2) process: argument ar.order in run.tfr3.mcmc, 
@@ -46,8 +111,9 @@ The uncertainty about the Phase III world mean mu from another model (e.g. AR(1)
 instead of fixing mu to a single value: mu.fixed can be a vector with one value per chain 
 (e.g. quantiles of the AR(1) posterior of mu), or mu can be drawn in each iteration from given 
 samples (argument mu.sample in run.tfr3.mcmc, or item in phase3.parameter of run.tfr.mcmc), 
-optionally together with paired values of sigma.mu (argument sigma.mu.sample). With mu.sample, 
-the country-specific parameters are updated before sigma.mu. New test test.mu.sample.phase3; 
+optionally together with paired values of sigma.mu (argument sigma.mu.sample). (Since merging 
+with 7.4-7.9108, sigma.mu is drawn with mu.c integrated out, and the joint move of the world 
+parameters leaves a mu drawn from a sample unchanged.) New test test.mu.sample.phase3; 
 test.mu.fixed.phase3 runs also with chain-specific values.
 
 7.4-7.9xxx (2026-11-06)

@@ -332,6 +332,7 @@ make.tfr.prediction <- function(mcmc.set, start.year=NULL, end.year=2100, replac
 		  mcmc3$meta$extra <- mcmc.set$meta$extra
 		  mcmc3$meta$extra_iter <- mcmc.set$meta$extra_iter
 		  mcmc3$meta$extra_thin <- mcmc.set$meta$extra_thin
+		  mcmc3$meta$extra_aligned <- mcmc.set$meta$extra_aligned
 		  for (i in 1:length(mcmc3$mcmc.list))
 		  {
 		    mcmc3$mcmc.list[[i]]$meta <- mcmc3$meta
@@ -809,7 +810,7 @@ getValue <- function(pointer)
 
 	if(has.phase3 && !is.null(getValue(meta3)) && is.element(country, getValue(meta3)$id_phase3))
 	{
-	  if (country.obj$index %in% getValue(meta)$extra)
+	  if (is.extra.unaligned(getValue(meta), country.obj$index))
 	  {
 	    nr.points <- length(thinning.index)
 	    nr.points.cs <- get.stored.mcmc.length.extra(getValue(meta), country.obj$index, 

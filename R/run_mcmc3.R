@@ -3,6 +3,7 @@ run.tfr3.mcmc <- function(sim.dir, nr.chains=3, iter=50000,
 						# meta parameters
 						my.tfr.file = NULL, buffer.size=500,
 						use.extra.countries=FALSE, ar.order = 1, momentum = FALSE, momentum.lag = 1, momentum.weights = NULL,
+						phase2.lags = TRUE,
 						mu.prior.range=c(0, 2.1), 
 						# if given, the prior of mu is normal truncated to mu.prior.range, otherwise uniform
 						mu.prior.mean=NULL, mu.prior.sd=NULL,
@@ -90,13 +91,19 @@ run.tfr3.mcmc <- function(sim.dir, nr.chains=3, iter=50000,
 	}
 	
 	c.index <- 1: (if(use.extra.countries) get.nr.countries(mc$meta) else get.nrest.countries(mc$meta))
+	# the first Phase III transitions of AR(p), p > 1, are conditioned on the last Phase II values
+	phase2.lags <- isTRUE(phase2.lags)
+	ar.start <- sapply(c.index, function(country)
+	    compute.phase3.ar.start(mc$meta$lambda_c[country], ar.order, phase2.lags = phase2.lags,
+	                            tfr = get.observed.tfr(country, mc$meta, 'tfr_matrix_all')))
 	bayesTFR.mcmc.meta <- structure(list(nr.chains=nr.chains,
 								my.tfr.file=my.tfr.file, output.dir=output.dir,
 								phase=3, ar.order=ar.order, momentum=momentum, momentum.lag=momentum.lag,
-								momentum.weights=momentum.weights,
-								id_phase3 = get.phase3.countries.index(mc$meta$lambda_c[c.index], mc$meta$T_end_c[c.index], ar.order),
+								momentum.weights=momentum.weights, phase2.lags = phase2.lags,
+								id_phase3 = get.phase3.countries.index(mc$meta$lambda_c[c.index], mc$meta$T_end_c[c.index], ar.order, ar.start),
 								compression.type=compression.type, buffer.size=buffer.size, auto.conf=auto.conf
 								), class='bayesTFR.mcmc.meta')
+	if(ar.order > 1) bayesTFR.mcmc.meta$phase3.ar.start <- ar.start
 	bayesTFR.mcmc.meta$nr.countries <- length(bayesTFR.mcmc.meta$id_phase3)
 	bayesTFR.mcmc.meta$mu.prior.mean <- mu.prior.mean
 	bayesTFR.mcmc.meta$mu.prior.sd <- mu.prior.sd

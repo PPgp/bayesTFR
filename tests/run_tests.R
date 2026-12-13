@@ -32,6 +32,8 @@ if(!cran) {
 	test.buffer.size()
 	test.estimate.ar2.phase3()
 	test.mu.prior.phase3()
+	test.truncated.samplers()
+	test.phase3.outlier.country()
 	test.run.ar2.phase3.simulation()
 	test.run.mcmc.simulation.with.uncertainty(ar.order = 2)
 	test.estimate.momentum.phase3()
@@ -47,6 +49,7 @@ if(!cran) {
 	test.run.mcmc.simulation.with.uncertainty(momentum = TRUE, momentum.lag = 2, momentum.weights = c(0.75, 0.25))
 	test.mu.fixed.phase3()
 	test.mu.sample.phase3()
+	test.run.thinned.mcmc.extra.with.uncertainty()
 	for (wpp in c(2019, 2024)){
 	    test.run.mcmc.simulation(wpp.year = wpp)
 	    test.run.mcmc.simulation.with.uncertainty(wpp.year = wpp)
