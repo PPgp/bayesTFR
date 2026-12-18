@@ -173,7 +173,7 @@ mcmc.update.Triangle_c4 <- function(country, mcmc, ...) {
   # indices excluding extreme epsT.idx
   ind <- get.eps.T.index.cached(country, mcmc)
   epsT.idx <- ind$idx
-  tfr <- get.eps.T.tfr(country, mcmc$meta, ...)
+  tfr <- get.eps.T.tfr.cached(country, mcmc, ...)
   sd.eps <- mcmc$sd_Tc[epsT.idx,country]
   mean.eps <- mcmc$mean_eps_Tc[epsT.idx,country]
 
@@ -272,7 +272,7 @@ mcmc.update.gamma <- function(country, mcmc, ...) {
   # indices excluding extreme eps
   ind <- get.eps.T.index.cached(country, mcmc)
   idx <- ind$idx
-  eps_T_prop <- get.eps.T(theta_prop, country, mcmc$meta, ..., keep=ind$keep)
+  eps_T_prop <- get.eps.T(theta_prop, country, mcmc$meta, ..., keep=ind$keep, tfr=get.eps.T.tfr.cached(country, mcmc, ...))
   sd.eps <- mcmc$sd_Tc[idx, country]
   mean.eps <- mcmc$mean_eps_Tc[idx, country]
 
@@ -298,7 +298,7 @@ mcmc.update.d <- function(country, mcmc, ...) {
   # Exclude extreme indices in computing loglik
   ind <- get.eps.T.index.cached(country, mcmc)
   idx <- ind$idx
-  tfr <- get.eps.T.tfr(country, mcmc$meta, ...)
+  tfr <- get.eps.T.tfr.cached(country, mcmc, ...)
   sd.eps <- mcmc$sd_Tc[idx, country]
   mean.eps <- mcmc$mean_eps_Tc[idx, country]
   z <- (log_cond_d_trans(d_trans,
@@ -347,7 +347,7 @@ mcmc.update.U <- function(country, mcmc, ...) {
   # exclude those extreme indices in computing loglik
   ind <- get.eps.T.index.cached(country, mcmc)
   idx <- ind$idx
-  tfr <- get.eps.T.tfr(country, mcmc$meta, ...)
+  tfr <- get.eps.T.tfr.cached(country, mcmc, ...)
   sd.eps <- mcmc$sd_Tc[idx,country]
   mean.eps <- mcmc$mean_eps_Tc[idx,country]
 

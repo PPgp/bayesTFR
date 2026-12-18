@@ -56,7 +56,7 @@ one.step.mcmc3.sampling <- function(mcmc)
   meta <- mcmc$meta
   gamma.eps.low <- 1/(meta$sigma.eps.prior.range[2])^2
   gamma.eps.up <- if (meta$sigma.eps.prior.range[1] == 0) NA else 1/(meta$sigma.eps.prior.range[1])^2
-  stats <- get.phase3.suff.stats(mcmc)
+  stats <- get.phase3.suff.stats.cached(mcmc)
 
   # Slice sampling for mu and sigma.mu, with mu.c integrated out
   mcmc3.update.mu(mcmc, stats)
@@ -125,6 +125,18 @@ get.phase3.suff.stats <- function(mcmc, countries = seq_len(mcmc$meta$nr.countri
     Q[country,,] <- crossprod(regs[[country]])
   }
   return(list(n = sapply(regs, nrow), m = m, Q = Q))
+}
+
+get.phase3.suff.stats.cached <- function(mcmc) {
+  # get.phase3.suff.stats for all countries. If mcmc is an environment, the statistics are cached
+  # in mcmc$phase3.suff.stats (removed in .cleanup.mcmc) and recomputed only if the observations 
+  # changed (e.g. with uncertainty).
+  if (!is.environment(mcmc)) return(get.phase3.suff.stats(mcmc))
+  cache <- mcmc$phase3.suff.stats
+  if (!is.null(cache) && identical(cache$observations, mcmc$observations)) return(cache$stats)
+  stats <- get.phase3.suff.stats(mcmc)
+  mcmc$phase3.suff.stats <- list(observations = mcmc$observations, stats = stats)
+  return(stats)
 }
 
 get.phase3.ar.pars.cs <- function(mcmc, countries = seq_len(mcmc$meta$nr.countries))

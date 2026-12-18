@@ -606,6 +606,18 @@ get.log.lik.year <- function(year.ind, mcmc, Dlpar, phase3par, tfr=NULL, prev=TR
   return (output)
 }
 
+sum.by.country <- function(x, country.index, nr_countries) {
+  # Sums of x by country (given by country.index; NA indices are ignored), as a vector 
+  # with one element per country (0 for countries without values). 
+  # Equivalent to aggregate(x, by=list(country.index), sum), but much faster.
+  res <- numeric(nr_countries)
+  ok <- !is.na(country.index)
+  if (!any(ok)) return(res)
+  s <- tapply(x[ok], country.index[ok], sum)
+  res[as.integer(names(s))] <- s
+  return(res)
+}
+
 get.log.lik.raw <- function(year.ind, mcmc, tfr)
 {
   ## Work for computing log-likelihood from year.ind -> year.ind+1
@@ -627,9 +639,7 @@ get.log.lik.raw <- function(year.ind, mcmc, tfr)
     }
     delta <- mcmc$meta$raw_data.original$tfr[mcmc$meta$ind.by.year[[year.ind]]] - tfr.ref
     loglik.delta <- dnorm(delta, mean=bias, sd=std, log=TRUE)
-    df <- data.frame(idx = mcmc$meta$country.ind.by.year[[year.ind]], loglik = loglik.delta)
-    res <- aggregate(df$loglik, by=list(ind=df$idx), sum)
-    output.loglik[res$ind] <- res$x
+    output.loglik <- sum.by.country(loglik.delta, mcmc$meta$country.ind.by.year[[year.ind]], mcmc$meta$nr_countries)
   }
   if (!mcmc$meta$annual.simulation && length(mcmc$meta$ind.by.year[[year.ind + 1]]) > 0)
   {
@@ -640,9 +650,8 @@ get.log.lik.raw <- function(year.ind, mcmc, tfr)
       mcmc$meta$left.distance[[year.ind + 1]] / 5
     delta <- mcmc$meta$raw_data.original$tfr[mcmc$meta$ind.by.year[[year.ind + 1]]] - tfr.ref
     loglik.delta <- dnorm(delta, mean=bias, sd=std, log=TRUE)
-    df <- data.frame(idx = mcmc$meta$country.ind.by.year[[year.ind + 1]], loglik = loglik.delta)
-    res <- aggregate(df$loglik, by=list(ind=df$idx), sum)
-    output.loglik[res$ind] <- output.loglik[res$ind] + res$x
+    output.loglik <- output.loglik + 
+      sum.by.country(loglik.delta, mcmc$meta$country.ind.by.year[[year.ind + 1]], mcmc$meta$nr_countries)
   }
   
   return (output.loglik)
@@ -655,7 +664,12 @@ mcmc.update.tfr.year <- function(mcmc, countries = NULL)
                  mcmc$Triangle_c4, mcmc$d_c)
   nr_countries <- mcmc$meta$nr_countries
   # eps_Tc of outliers are excluded from the Phase II estimation and thus should stay NA
-  eps.excluded <- get.eps.T.excluded.by.row(mcmc$meta)
+  # (constant during sampling, thus cached in mcmc$eps.T.excluded.by.row; removed in .cleanup.mcmc)
+  eps.excluded <- mcmc$eps.T.excluded.by.row
+  if (is.null(eps.excluded)) {
+    eps.excluded <- get.eps.T.excluded.by.row(mcmc$meta)
+    if (is.environment(mcmc)) mcmc$eps.T.excluded.by.row <- eps.excluded
+  }
   phase3par <- get.phase3.ar.par.matrix(mcmc)
   ar.phase2 <- !is.null(mcmc$meta$ar.phase2) && mcmc$meta$ar.phase2
   p.ar <- get.ar.order.phase3(mcmc$meta)
