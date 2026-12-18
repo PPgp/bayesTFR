@@ -441,7 +441,7 @@ mcmc.update.tfr <- function(country, mcmc)
                                                   (mcmc$meta$tfr_all[year, country] - mu) ** 2)/mcmc$finished.iter)
     
   }
-  if (country %in% mcmc$meta3$id_phase3) mcmc$observations[[id3]] <- get.phase3.observations(mcmc$meta, country)
+  if (country %in% mcmc$meta$id_phase3) mcmc$observations[[id3]] <- get.phase3.observations(mcmc$meta, country)
   if (country %in% mcmc$meta$id_DL)
     mcmc$data.list[[country]][epsT.idx] <- mcmc$meta$tfr_all[epsT.idx, country]
 }
@@ -843,7 +843,7 @@ mcmc.update.tfr.year <- function(mcmc, countries = NULL)
   for (country in 1:nr_countries)
   {
     if (!is.null(countries) && !(country %in% countries)) next
-    if (country %in% mcmc$meta3$id_phase3) 
+    if (country %in% mcmc$meta$id_phase3) 
     {
       id3 <- which(mcmc$meta$id_phase3 == country)  
       mcmc$observations[[id3]] <- get.phase3.observations(mcmc$meta, country)
