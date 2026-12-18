@@ -302,8 +302,7 @@ mcmc3.update.cs.pars <- function(mcmc, stats = get.phase3.suff.stats(mcmc, count
   }
   sums <- get.phase3.resid.sums(pars, stats, meta)
   post <- get.phase3.mu.c.posterior(mcmc$mu, mcmc$sigma.mu, mcmc$sigma.eps, stats$n, sums)
-  mu.c <- sapply(seq_along(countries), function(country)
-                    rnorm.trunc(mean=post$M[country], sd=1/sqrt(post$P[country]), low=0))
+  mu.c <- rnorm.trunc.vector(mean=post$M, sd=1/sqrt(post$P), low=0)
   mcmc$mu.c[countries] <- mu.c
   return(list(S.eps = sum(sums$Srr - 2*sums$k*mu.c*sums$Sr + stats$n*(sums$k*mu.c)^2),
               STn = sum(stats$n)))
@@ -378,6 +377,38 @@ rnorm.trunc <- function(mean, sd, low, high=NA, maxit=10){
   z <- qnorm(.runif.log.interval(pnorm(lo, log.p=TRUE), pnorm(hi, log.p=TRUE)), log.p=TRUE)
   x <- mean + sd*ifelse(flip, -z, z)
   return(pmin(pmax(x, low), high)) # guard against roundoff
+}
+
+rnorm.trunc.vector <- function(mean, sd, low, high=Inf, maxit=10) {
+  # Vectorized version of rnorm.trunc: independent exact draws from the normal distributions with 
+  # the given means and sds truncated to [low, high] (arguments are recycled). As in rnorm.trunc, 
+  # up to maxit rejection trials are made for each element, then the draw is made by inversion of the CDF.
+  n <- max(length(mean), length(sd), length(low), length(high))
+  mean <- rep(mean, length.out=n)
+  sd <- rep(sd, length.out=n)
+  low <- rep(low, length.out=n)
+  high <- rep(high, length.out=n)
+  high[is.na(high)] <- Inf
+  x <- numeric(n)
+  todo <- seq_len(n)
+  for(i in seq_len(maxit)) {
+    if(length(todo) == 0) return(x)
+    y <- rnorm(length(todo), mean=mean[todo], sd=sd[todo])
+    ok <- (y >= low[todo] & y <= high[todo]) %in% TRUE
+    x[todo[ok]] <- y[ok]
+    todo <- todo[!ok]
+  }
+  if(length(todo) == 0) return(x)
+  m <- mean[todo]
+  s <- sd[todo]
+  a <- (low[todo] - m)/s
+  b <- (high[todo] - m)/s
+  flip <- a > 0 # intervals in the upper tail are reflected to the lower tail
+  lo <- ifelse(flip, -b, a)
+  hi <- ifelse(flip, -a, b)
+  z <- qnorm(.runif.log.interval(pnorm(lo, log.p=TRUE), pnorm(hi, log.p=TRUE)), log.p=TRUE)
+  x[todo] <- pmin(pmax(m + s*ifelse(flip, -z, z), low[todo]), high[todo]) # guard against roundoff
+  return(x)
 }
 
 .log.pnorm.diff <- function(lo, hi) {

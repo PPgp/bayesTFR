@@ -609,12 +609,12 @@ get.log.lik.year <- function(year.ind, mcmc, Dlpar, phase3par, tfr=NULL, prev=TR
 sum.by.country <- function(x, country.index, nr_countries) {
   # Sums of x by country (given by country.index; NA indices are ignored), as a vector 
   # with one element per country (0 for countries without values). 
-  # Equivalent to aggregate(x, by=list(country.index), sum), but much faster.
+  # Equivalent to aggregate(x, by=list(country.index), sum) up to rounding, but much faster.
   res <- numeric(nr_countries)
   ok <- !is.na(country.index)
   if (!any(ok)) return(res)
-  s <- tapply(x[ok], country.index[ok], sum)
-  res[as.integer(names(s))] <- s
+  s <- rowsum(x[ok], country.index[ok])
+  res[as.integer(rownames(s))] <- s[,1]
   return(res)
 }
 
