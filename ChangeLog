@@ -1,3 +1,19 @@
+7.4-7.9109 (2026-12-18)
+-----
+Fixed Phase III estimation with uncertainty in continued runs (continue.tfr.mcmc, including
+further loops of iter='auto') and in run.tfr.mcmc.extra: the Phase III data were reset to the
+initial TFR estimates and not updated with the sampled TFR (the check used meta3, which is only
+available in a new simulation). New simulations are not affected. In continued runs, all Phase III
+parameters (incl. the world mu) of the continued iterations were conditioned on the initial TFR;
+in run.tfr.mcmc.extra, the Phase III parameters of the extra countries.
+
+Faster MCMC: quantities constant during sampling are cached (observed TFR used in Phase II
+updates, Phase III sufficient statistics, outlier indices), the raw-data log-likelihood with
+uncertainty uses rowsum() instead of aggregate(), and the Phase III mu.c are drawn for all countries
+at once (new rnorm.trunc.vector). Phase II with uncertainty is about 25-30% faster per iteration,
+Phase III 12-20%. Results are unchanged except for rounding in the log-likelihood sums and for the
+random number stream of mu.c when a draw is rejected.
+
 7.4-7.9108 (2026-12-13)
 -----
 run.tfr.mcmc.extra: the MCMC for the extra countries is now by default aligned with the parent 
