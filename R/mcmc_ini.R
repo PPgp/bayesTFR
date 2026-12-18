@@ -63,6 +63,28 @@ get.eps.T.index.all <- function(meta) {
   return(res)
 }
 
+get.eps.T.tfr.cached <- function(country, mcmc, ..., matrix.name = 'tfr_matrix') {
+  # get.eps.T.tfr, taken from mcmc$eps.T.tfr if it was cached for the same matrix.name
+  # (see update.eps.T.tfr.cache; the cache is removed in .cleanup.mcmc)
+  cache <- mcmc$eps.T.tfr
+  if (!is.null(cache) && identical(cache$matrix.name, matrix.name) && country <= length(cache$tfr) &&
+      !is.null(tfr <- cache$tfr[[country]])) return(tfr)
+  return(get.eps.T.tfr(country, mcmc$meta, ..., matrix.name = matrix.name))
+}
+
+update.eps.T.tfr.cache <- function(mcmc, matrix.name, countries = mcmc$meta$id_DL) {
+  # Cache the observed TFR used by get.eps.T for the given countries in the environment mcmc.
+  # The observed TFR is constant during sampling, except with uncertainty, where it
+  # must be updated after each update of meta$tfr_all.
+  tfr <- list()
+  for (country in countries) tfr[[country]] <- get.eps.T.tfr(country, mcmc$meta, matrix.name = matrix.name)
+  mcmc$eps.T.tfr <- list(matrix.name = matrix.name, tfr = tfr)
+}
+
+mcmc.cache.items <- function()
+  # items of an mcmc object used as caches during sampling, which are not stored
+  return(c('eps.T.index', 'proposal.gamma.factor', 'eps.T.tfr', 'eps.T.excluded.by.row', 'phase3.suff.stats'))
+
 get.eps.T <- function (DLpar, country, meta, ..., tfr = get.eps.T.tfr(country, meta, ...),
                        keep = get.eps.T.index(country, meta)$keep)
 {
@@ -89,7 +111,8 @@ get_eps_T_all <- function (mcmc, ...) {
     theta <- c((mcmc$U_c[country]-mcmc$Triangle_c4[country])*exp(mcmc$gamma_ci[country,])/                                     
       sum(exp(mcmc$gamma_ci[country,])), mcmc$Triangle_c4[country], mcmc$d_c[country])
     ind <- get.eps.T.index.cached(country, mcmc)
-    eps_Tc[ind$idx, country] <- get.eps.T(theta, country, mcmc$meta, ..., keep=ind$keep)
+    eps_Tc[ind$idx, country] <- get.eps.T(theta, country, mcmc$meta, ..., keep=ind$keep,
+                                          tfr=get.eps.T.tfr.cached(country, mcmc, ...))
   }
 	
   return(eps_Tc)

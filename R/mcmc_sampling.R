@@ -118,6 +118,7 @@ tfr.mcmc.sampling <- function(mcmc, thin=1, start.iter=2, verbose=FALSE, verbose
 	# cache eps indices and gamma proposal factors (constant during sampling); removed in .cleanup.mcmc
 	mcenv$eps.T.index <- get.eps.T.index.all(mcenv$meta)
 	mcenv$proposal.gamma.factor <- get.proposal.gamma.factor.all(mcenv$meta)
+	update.eps.T.tfr.cache(mcenv, matrix.name)
   ################################################################### 
     # Start MCMC
 	############
@@ -220,6 +221,7 @@ tfr.mcmc.sampling <- function(mcmc, thin=1, start.iter=2, verbose=FALSE, verbose
            one.step.mcmc3.sampling(mcenv)
            
            mcmc.update.tfr.year(mcenv)
+           update.eps.T.tfr.cache(mcenv, matrix.name)
          }
          ################################################################### 
          # write samples simu/thin to disk
@@ -246,7 +248,7 @@ tfr.mcmc.sampling <- function(mcmc, thin=1, start.iter=2, verbose=FALSE, verbose
 .cleanup.mcmc <- function(mcmc) {
 	if(is.environment(mcmc)) {
 		rm(list=mcmc$dontsave[mcmc$dontsave != 'meta' & mcmc$dontsave %in% ls(mcmc)], envir=mcmc)
-		cache.items <- c('eps.T.index', 'proposal.gamma.factor')
+		cache.items <- mcmc.cache.items()
 		rm(list=cache.items[cache.items %in% ls(mcmc)], envir=mcmc)
 		return(NULL)
 	}
@@ -387,6 +389,7 @@ tfr.mcmc.sampling.extra <- function(mcmc, mcmc.list, countries, posterior.sample
 	# cache eps indices and gamma proposal factors (constant during sampling)
 	mcenv$eps.T.index <- get.eps.T.index.all(mcenv$meta)
 	mcenv$proposal.gamma.factor <- get.proposal.gamma.factor.all(mcenv$meta)
+	update.eps.T.tfr.cache(mcenv, matrix.name, countries = id_DL)
 
     ################################################################### 
     # Start MCMC
@@ -465,6 +468,7 @@ tfr.mcmc.sampling.extra <- function(mcmc, mcmc.list, countries, posterior.sample
  		          mcmc.update.tfr(country, mcenv)
  		        }
  		      }
+ 		      update.eps.T.tfr.cache(mcenv, matrix.name, countries = id_DL)
  		    }
 
          ################################################################### 
