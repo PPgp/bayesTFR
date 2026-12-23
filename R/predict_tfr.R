@@ -1348,7 +1348,7 @@ get.tfr.shift <- function(country.code, pred) {
 		bdem.shift[which.years] <- bdem.shift[which.years] + shift
 		action <- 'modified'
 	}
-	if(sum(bdem.shift) == 0) bdem.shift <- NULL
+	if(all(bdem.shift == 0)) bdem.shift <- NULL
 	pred$traj.shift[[as.character(country.obj$code)]] <- bdem.shift
 	if(verbose) cat('\n', type, 'trajectories of', country.obj$name, action, 
 		if(all.years) 'for all years' else c('for years', pred.years[which.years]), '.\n')
@@ -1421,7 +1421,7 @@ tfr.traj.shift <- function(sim.dir, country, reset=FALSE, shift=0, from=NULL, to
 	    stat.values <- pred$traj.mean.sd[country.obj$index, 1,]
 	}
 	bdem.shift[which.years] <- values - stat.values[which.years]
-	if(sum(bdem.shift) == 0) bdem.shift <- NULL
+	if(all(bdem.shift == 0)) bdem.shift <- NULL
 	pred$traj.shift[[as.character(country.obj$code)]] <- bdem.shift
 	if(verbose) cat('\nThe ', stat, ' of', country.obj$name, 'modified for years', pred.years[which.years], '\n')
 	return(pred)
