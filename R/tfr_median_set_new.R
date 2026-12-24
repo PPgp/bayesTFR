@@ -31,7 +31,7 @@ tfr.shift.estimation.to.wpp <- function(sim.dir, ..., stat = "median", verbose =
     merged <- merge(data.table::data.table(est.obj$tfr_quantile), wppdatal[country_code == cntry], 
                     by = "period")
     merged$shift <- merged$wpp - merged$V1
-    if(sum(merged$shift) != 0) {
+    if(any(merged$shift != 0)) {
       meta$traj.shift.estimation[[as.character(cntry)]] <- merged$shift
     }
   }
@@ -130,8 +130,8 @@ tfr.stat.set.all <- function(sim.dir, country, values, years=NULL, burnin = 0, t
       bdem.shift[is.element(pred.years, years)] <- values[which.pred] - pred.values[is.element(pred.years, years)]
     }
   }
-  if (sum(bdem.shift) == 0) bdem.shift <- NULL
-  if (sum(bdem.shift.estimation) == 0) bdem.shift.estimation <- NULL
+  if (all(bdem.shift == 0)) bdem.shift <- NULL
+  if (all(bdem.shift.estimation == 0)) bdem.shift.estimation <- NULL
   output <- list()
   if (has.uncertainty)
   {
@@ -232,7 +232,7 @@ tfr.shift.reset.estimation <- function(sim.dir, countries = NULL)
     if(stat == "mean") to.match[["median"]] <- pred$traj.mean.sd[icntry, 1, ] 
     to.match$wpp[is.na(to.match$wpp)] <- to.match$median[is.na(to.match$wpp)] # no shift for years that don't match
     to.match$shift <- to.match$wpp - to.match$median
-    if(sum(to.match$shift) != 0)
+    if(any(to.match$shift != 0))
       pred$traj.shift[[as.character(cntry)]] <- to.match$shift
   }
   if(verbose) cat("\n")
