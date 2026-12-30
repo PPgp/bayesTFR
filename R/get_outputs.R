@@ -1003,31 +1003,39 @@ coda.list.mcmc <- function(mcmc=NULL, country=NULL, chain.ids=NULL,
 	for(mc in mcmc.list) {
 		result[[i]] <- coda.mcmc(mc, country=country, par.names=par.names, par.names.cs=par.names.cs,
 								 burnin=burnin, ...)
-
-		if (rm.const.pars) {
-			# remove parameters that are constant for all iterations
-			if (is.null(dim(result[[i]]))) { # one parameter in the chain
-				if(all(result[[i]]==result[[i]][1]))  { # no parameters are kept
-					result[[i]] <- NULL
-					i <- i - 1
-				}
-			} else { # multiple parameters in the chain
-				if (dim(result[[i]])[2]==1) {
-					colindex <- !all(result[[i]][,1] == result[[i]][1,1])
-				} else {
-					colindex <- !apply(t(apply(result[[i]], 1, '==', result[[i]][1,])), 2, all)
-				}
-				if (sum(colindex) == 0) { # no parameters are kept
-					result[[i]] <- NULL
-					i <- i - 1
-				} else {
-					result[[i]] <- result[[i]][,colindex]
-				}
-			}
-		}
 		i <- i+1
 	}
-	return(mcmc.list(result))
+	result <- mcmc.list(result)
+	if (rm.const.pars) {
+		split <- .split.const.pars(result)
+		removed <- c(split$constant, split$stuck)
+		if (length(removed) > 0) {
+			if (is.null(split$mcmc)) 
+				stop('No parameters left after removing those that are constant in at least one chain: ', 
+						paste(removed, collapse=', '))
+			warning('Parameters removed because they are constant in at least one chain: ', 
+						paste(removed, collapse=', '))
+		}
+		result <- split$mcmc
+	}
+	return(result)
+}
+
+.split.const.pars <- function(mcmc.list) {
+	# Remove parameters that are constant in at least one chain from all chains, so that 
+	# all chains keep the same parameters. Returns a list with elements 
+	# mcmc: the reduced mcmc.list (NULL if there are no parameters left), 
+	# constant: names of parameters that are constant in all chains, 
+	# stuck: names of parameters that are constant in some chains but not in others.
+	is.const <- do.call(rbind, lapply(mcmc.list, function(x) 
+						apply(as.matrix(x), 2, function(v) isTRUE(all(v == v[1])))))
+	par.names <- varnames(mcmc.list, allow.null=FALSE)
+	const.any <- apply(is.const, 2, any)
+	const.all <- apply(is.const, 2, all)
+	if (all(const.any)) reduced <- NULL
+	else reduced <- if (!any(const.any)) mcmc.list 
+			else mcmc.list(lapply(mcmc.list, function(x) x[, !const.any, drop=FALSE]))
+	return(list(mcmc=reduced, constant=par.names[const.all], stuck=par.names[const.any & !const.all]))
 }
 
 coda.list.mcmc3 <- function(mcmc=NULL, country=NULL, chain.ids=NULL,
@@ -1492,6 +1500,7 @@ summary.bayesTFR.convergence <- function(object, expand = FALSE, ...) {
 		if (nrow(object$result) - object$lresult.country.independent > 0)
 		    res$cntry.pars <- object$result[(object$lresult.country.independent+1):nrow(object$result),,drop=FALSE]
 		res$iter.needed <- object$iter.needed
+		res$stuck.pars <- rownames(object$result)[is.na(object$result[,1])]
 	}
 	res$status <- names(object$status)[object$status]
 	if(object$status['green']) 
@@ -1531,7 +1540,10 @@ print.summary.bayesTFR.convergence <- function(x, ...) {
             cat('\n-------------------------------------------\n')
             print(x$cntry.pars)
         }
-        cat('\n\nAt least', x$iter.needed, 'more iterations needed  to achieve convergence.\n')
+        if (length(x$stuck.pars) > 0)
+            cat('\n\nParameters with NA are constant in some of the chains, i.e. these chains are stuck.\n')
+        if (x$iter.needed > 0)
+            cat('\n\nAt least', x$iter.needed, 'more iterations needed  to achieve convergence.\n')
     }
     if(x$status == "green") {
         cat('\nSimulation has converged.')

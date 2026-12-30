@@ -46,7 +46,7 @@ Names of country-independent parameters to be included. In \code{coda.mcmc} the 
 Names of country-specific parameters to be included. The argument \code{country} is used to filter out traces that correspond to a specific country. If \code{country} is not given, for each parameter, traces for all countries are included. In \code{coda.mcmc} the default names are \code{\link{tfr.parameter.names.cs}()} if the \code{mcmc} object is an MCMC of phase II or  \code{\link{tfr3.parameter.names.cs}()} if the MCMC is of phase III.
 }
   \item{rm.const.pars}{
-Logical indicating if parameters with constant values should be removed.
+Logical indicating if parameters with constant values should be removed. A parameter that is constant in at least one chain is removed from all chains, with a warning. It is an error if no parameters are left.
 }
   \item{burnin}{
 Burnin indicating how many iterations should be removed from the beginning of each chain.

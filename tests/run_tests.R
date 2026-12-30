@@ -20,6 +20,7 @@ if(!cran) {
 	test.get.parameter.traces()
 	test.median.adjust()
 	test.shift.special.cases()
+	test.diagnostics.constant.parameters()
 	test.plot.map()
 	test.estimate.mcmc.with.suppl.data()
 	test.run.mcmc.simulation(compression='xz')

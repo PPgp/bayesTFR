@@ -39,11 +39,11 @@ The resulting object from \code{tfr.diagnose} is stored in \cr \file{\{sim.dir\}
 	\code{has.mcmc.converged} returns a logical value determining if there is convergence or not.
 	
 	\code{tfr.diagnose} and \code{tfr3.diagnose} return an object of class \code{bayesTFR.convergence} with components:
-	\item{result}{Table containing all not-converged parameters. Its columns include \sQuote{Total iterations needed} and \sQuote{Remaining iterations}.}
+	\item{result}{Table containing all not-converged parameters. Its columns include \sQuote{Total iterations needed} and \sQuote{Remaining iterations}. These are \code{NA} for parameters that are constant in some chains but not in others. Such parameters are considered as not converged.}
 	\item{lresult.country.independent}{Number of rows in \code{result} that correspond to country-independent paramters. These rows are groupped at the beginning of the table.}
 	\item{country.independent}{Result of \code{\link{tfr.raftery.diag}} processed on country-independent parameters.}
 	\item{country.specific}{Result of \code{\link{tfr.raftery.diag}} processed on country-specific parameters.}
-	\item{iter.needed}{Number of additional iterations suggested in order to achieve convergence.}
+	\item{iter.needed}{Number of additional iterations suggested in order to achieve convergence. It does not account for parameters that are constant in some of the chains.}
 	\item{iter.total}{Total number of iterations of the original unthinned set of chains.}
 	\item{use.nr.traj}{Suggestion for number of trajectories in generating predictions.}
 	\item{burnin}{Burnin used.}

@@ -1207,3 +1207,60 @@ test.buffer.size <- function(wpp.year = 2019) {
         unlink(dirs, recursive=TRUE)
     }
 }
+
+test.diagnostics.constant.parameters <- function() {
+    # Parameters constant in some or all chains, and chains that are too short (issue #15)
+    test.name <- 'diagnostics with constant parameters'
+    start.test(test.name)
+    sim.dir <- tempfile()
+    run.tfr.mcmc(iter=650, nr.chains=2, output.dir=sim.dir, seed=1, parallel=TRUE)
+    pars <- c('psi', 'chi', 'sigma0')
+    m <- get.tfr.mcmc(sim.dir, low.memory=FALSE)
+    make.const <- function(m, chain, pars) {
+        for (p in pars) m$mcmc.list[[chain]]$traces[,p] <- m$mcmc.list[[chain]]$traces[1,p]
+        m
+    }
+    get.warning <- function(expr) tryCatch({expr; ''}, warning=function(w) conditionMessage(w))
+    get.error <- function(expr) tryCatch({expr; ''}, error=function(e) conditionMessage(e))
+    rdiag <- function(m, ...) suppressWarnings(
+        tfr.raftery.diag(m, par.names=pars, par.names.cs=NULL, verbose=FALSE, ...))
+    coda.const <- function(m) suppressWarnings(
+        coda.list.mcmc(m, par.names=pars, par.names.cs=NULL, rm.const.pars=TRUE))
+    
+    # no constant parameters
+    full <- rdiag(m)
+    stopifnot(setequal(colnames(full$Nmedian), pars), length(full$stuck.parameters) == 0)
+    # constant in one chain; the remaining parameters are not affected
+    m1 <- make.const(m, 1, 'psi')
+    d <- rdiag(m1)
+    stopifnot(identical(d$stuck.parameters, 'psi'), length(d$constant.parameters) == 0)
+    stopifnot(identical(d$Nmedian, full$Nmedian[,colnames(d$Nmedian)]), ncol(d$Nmedian) == 2)
+    stopifnot(grepl('psi', get.warning(tfr.raftery.diag(m1, par.names=pars, par.names.cs=NULL, verbose=FALSE))))
+    # different parameter constant in each chain; only one parameter left
+    d <- rdiag(make.const(m1, 2, 'chi'))
+    stopifnot(setequal(d$stuck.parameters, c('psi', 'chi')), identical(colnames(d$Nmedian), 'sigma0'))
+    # constant in all chains
+    d <- rdiag(make.const(m1, 2, 'psi'))
+    stopifnot(length(d$stuck.parameters) == 0, identical(d$constant.parameters, 'psi'))
+    # one chain completely stuck
+    m2 <- make.const(m, 1, pars)
+    stopifnot(setequal(rdiag(m2)$stuck.parameters, pars))
+    stopifnot(grepl('No parameters left', get.error(coda.const(m2))))
+    stopifnot(length(coda.const(m1)) == 2, setequal(coda::varnames(coda.const(m1)), c('chi', 'sigma0')))
+    
+    # the whole diagnostics, with one parameter stuck on disk
+    n.res <- function(d) rownames(d$result)[is.na(d$result[,1])]
+    diagnose <- function(...) suppressWarnings(tfr.diagnose(sim.dir, thin=1, verbose=FALSE, ...))
+    stopifnot(length(n.res(diagnose(burnin=0, express=TRUE))) == 0)
+    file <- file.path(sim.dir, 'mc1', 'psi.txt')
+    values <- readLines(file)
+    writeLines(rep(values[1], length(values)), file)
+    d <- diagnose(burnin=0, country.sampling.prop=0.02)
+    stopifnot(identical(n.res(d), 'psi'), !has.mcmc.converged(d))
+    stopifnot(any(grepl('stuck', capture.output(print(summary(d))))))
+    # chains too short
+    msg <- get.error(diagnose(burnin=100, express=TRUE))
+    stopifnot(grepl('too short', msg), grepl('550', msg), grepl('600', msg))
+    test.ok(test.name)
+    unlink(sim.dir, recursive=TRUE)
+}

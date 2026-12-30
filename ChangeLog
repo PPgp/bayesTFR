@@ -27,6 +27,11 @@ that has no shift.
 Functions for setting medians and means (tfr.median.set, tfr.mean.set, 
 tfr.median.set.all, tfr.mean.set.all) give an informative error if values contain NAs.
 
+Convergence diagnostics (tfr.diagnose, tfr.raftery.diag) do not fail if a parameter is 
+constant in some chains only. Such parameters are reported and considered as not converged. 
+Previously, a chain with all parameters constant was silently ignored. If chains are too 
+short, the error message gives the minimum length needed (thanks to Sam Clark).
+
 7.4-7 (2026-09-24)
 -----
 tfr.map and write.projection.summary() can use the user-defined function 
