@@ -1379,6 +1379,7 @@ get.tfr.shift <- function(country.code, pred) {
 	if(is.null(to)) to <- pred.years[nr.proj]
 	which.years <- (pred.years >= from) & (pred.years <= to)
 	all.years <- FALSE
+	if(is.null(bdem.shift)) bdem.shift <- rep(0, nr.proj)
 	if(reset) { # reset to 0
 		if (sum(which.years) >= nr.proj-1) {
 			bdem.shift <- NULL # reset everything
@@ -1386,11 +1387,10 @@ get.tfr.shift <- function(country.code, pred) {
 		} else bdem.shift[which.years] <- 0 
 		action <- 'reset to BHM values'
 	} else { # shift by given amount
-		if(is.null(bdem.shift)) bdem.shift <- rep(0, nr.proj)
 		bdem.shift[which.years] <- bdem.shift[which.years] + shift
 		action <- 'modified'
 	}
-	if(sum(bdem.shift) == 0) bdem.shift <- NULL
+	if(all(bdem.shift == 0)) bdem.shift <- NULL
 	pred$traj.shift[[as.character(country.obj$code)]] <- bdem.shift
 	if(verbose) cat('\n', type, 'trajectories of', country.obj$name, action, 
 		if(all.years) 'for all years' else c('for years', pred.years[which.years]), '.\n')
@@ -1433,6 +1433,7 @@ tfr.traj.shift <- function(sim.dir, country, reset=FALSE, shift=0, from=NULL, to
 }
 
 .bdem.stat.set <- function(pred, type, country, values, stat = "median", years=NULL, verbose = TRUE) {
+	if(anyNA(values)) stop("Argument 'values' must not contain missing values.")
 	meta <- pred$mcmc.set$meta
 	country.obj <- get.country.object(country, meta=meta)
 	if(is.null(country.obj$name)) stop('Country not found.')
@@ -1463,7 +1464,7 @@ tfr.traj.shift <- function(sim.dir, country, reset=FALSE, shift=0, from=NULL, to
 	    stat.values <- pred$traj.mean.sd[country.obj$index, 1,]
 	}
 	bdem.shift[which.years] <- values - stat.values[which.years]
-	if(sum(bdem.shift) == 0) bdem.shift <- NULL
+	if(all(bdem.shift == 0)) bdem.shift <- NULL
 	pred$traj.shift[[as.character(country.obj$code)]] <- bdem.shift
 	if(verbose) cat('\nThe ', stat, ' of', country.obj$name, 'modified for years', pred.years[which.years], '\n')
 	return(pred)

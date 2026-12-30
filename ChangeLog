@@ -123,7 +123,7 @@ momentum.weights in run.tfr3.mcmc (or item in phase3.parameter of run.tfr.mcmc),
 momentum.lag=2 with momentum.weights=c(0.75, 0.25) lies between L=1 and L=2 with equal weights. 
 The momentum tests run also with weights.
 
-7.4-7.9xxx (2026-11-06)
+7.4-7.9xxx (2026-12-30)
 -----
 Imputation of missing values can use the mean (in addition to the default median):
 set in argument impute.stat = c("median", "mean") in tfr.predict.
@@ -142,6 +142,15 @@ misalignment of distortions (eps) for countries with start of Phase II > 1
 and distortions of outliers being overwritten when updating TFR.
 
 Added a guard against Inf if Triangle_c4 hits the upper bound.
+
+Fixed bug where a TFR shift was dropped if its elements summed to zero 
+(thanks to Charles Coverdale).
+
+Fixed error in tfr.traj.shift when resetting only some of the years for a country 
+that has no shift.
+
+Functions for setting medians and means (tfr.median.set, tfr.mean.set, 
+tfr.median.set.all, tfr.mean.set.all) give an informative error if values contain NAs.
 
 7.4-7 (2026-09-24)
 -----
