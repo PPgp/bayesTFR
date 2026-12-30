@@ -1,6 +1,6 @@
 Package: bayesTFR
-Version: 7.4-7.9109
-Date: 2026-12-18
+Version: 7.4-7.9110
+Date: 2026-12-30
 Title: Bayesian Fertility Projection
 Authors@R: c(person(given = "Hana",
                     family = "Sevcikova",
