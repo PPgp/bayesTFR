@@ -1337,6 +1337,7 @@ get.tfr.shift <- function(country.code, pred) {
 	if(is.null(to)) to <- pred.years[nr.proj]
 	which.years <- (pred.years >= from) & (pred.years <= to)
 	all.years <- FALSE
+	if(is.null(bdem.shift)) bdem.shift <- rep(0, nr.proj)
 	if(reset) { # reset to 0
 		if (sum(which.years) >= nr.proj-1) {
 			bdem.shift <- NULL # reset everything
@@ -1344,7 +1345,6 @@ get.tfr.shift <- function(country.code, pred) {
 		} else bdem.shift[which.years] <- 0 
 		action <- 'reset to BHM values'
 	} else { # shift by given amount
-		if(is.null(bdem.shift)) bdem.shift <- rep(0, nr.proj)
 		bdem.shift[which.years] <- bdem.shift[which.years] + shift
 		action <- 'modified'
 	}
@@ -1391,6 +1391,7 @@ tfr.traj.shift <- function(sim.dir, country, reset=FALSE, shift=0, from=NULL, to
 }
 
 .bdem.stat.set <- function(pred, type, country, values, stat = "median", years=NULL, verbose = TRUE) {
+	if(anyNA(values)) stop("Argument 'values' must not contain missing values.")
 	meta <- pred$mcmc.set$meta
 	country.obj <- get.country.object(country, meta=meta)
 	if(is.null(country.obj$name)) stop('Country not found.')

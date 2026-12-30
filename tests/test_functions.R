@@ -721,6 +721,65 @@ test.median.adjust <- function() {
 	unlink(pred.dir)
 }
 
+test.shift.special.cases <- function() {
+	# work on a copy of the example simulation
+	tmp.dir <- tempfile()
+	dir.create(tmp.dir)
+	on.exit(unlink(tmp.dir, recursive=TRUE))
+	file.copy(file.path(find.package("bayesTFR"), "ex-data", 'bayesTFR.output'), tmp.dir, recursive=TRUE)
+	sim.dir <- file.path(tmp.dir, 'bayesTFR.output')
+	pred <- get.tfr.prediction(sim.dir)
+	cobj <- get.country.object('Australia', pred$mcmc.set$meta)
+	pred.years <- as.numeric(dimnames(pred$quantiles)[[3]])
+	get.shift <- function() get.tfr.shift(cobj$code, get.tfr.prediction(sim.dir))
+
+	test.name <- 'shifts that sum to zero'
+	start.test(test.name)
+	tfr.traj.shift(sim.dir, 'Australia', shift=0.1, from=2023, to=2028)
+	tfr.traj.shift(sim.dir, 'Australia', shift=-0.1, from=2033, to=2038)
+	should.be <- rep(0, length(pred.years))
+	should.be[pred.years %in% c(2023, 2028)] <- 0.1
+	should.be[pred.years %in% c(2033, 2038)] <- -0.1
+	stopifnot(isTRUE(all.equal(get.shift(), should.be)))
+	# undoing the shift in each period should remove it
+	tfr.traj.shift(sim.dir, 'Australia', shift=-0.1, from=2023, to=2028)
+	tfr.traj.shift(sim.dir, 'Australia', shift=0.1, from=2033, to=2038)
+	stopifnot(is.null(get.shift()))
+	# setting medians and means
+	should.be <- c(0, 0.25, -0.25, rep(0, length(pred.years)-3))
+	medians <- pred$quantiles[cobj$index, '0.5', 2:3]
+	means <- pred$traj.mean.sd[cobj$index, 1, 2:3]
+	for(func in c('tfr.median.set', 'tfr.mean.set', 'tfr.median.set.all', 'tfr.mean.set.all')) {
+		values <- (if(grepl('median', func)) medians else means) + c(0.25, -0.25)
+		do.call(func, list(sim.dir, 'Australia', values=values, years=pred.years[2:3]))
+		stopifnot(isTRUE(all.equal(get.shift(), should.be)))
+		tfr.shift.reset(sim.dir, countries='Australia')
+		stopifnot(is.null(get.shift()))
+	}
+	test.ok(test.name)
+
+	test.name <- 'resetting a subset of years'
+	start.test(test.name)
+	# country without a shift
+	tfr.traj.shift(sim.dir, 'Australia', reset=TRUE, from=2023, to=2028)
+	stopifnot(is.null(get.shift()))
+	# country with a shift
+	tfr.traj.shift(sim.dir, 'Australia', shift=0.1)
+	tfr.traj.shift(sim.dir, 'Australia', reset=TRUE, from=2023, to=2028)
+	stopifnot(isTRUE(all.equal(get.shift(), ifelse(pred.years <= 2028, 0, 0.1))))
+	test.ok(test.name)
+
+	test.name <- 'setting medians and means to missing values'
+	start.test(test.name)
+	orig.shift <- get.shift()
+	for(func in c('tfr.median.set', 'tfr.mean.set', 'tfr.median.set.all', 'tfr.mean.set.all')) {
+		res <- try(do.call(func, list(sim.dir, 'Australia', values=c(NA, 2), years=pred.years[2:3])), silent=TRUE)
+		stopifnot(inherits(res, 'try-error') && grepl('must not contain missing values', res))
+		stopifnot(identical(get.shift(), orig.shift)) # nothing changed on disk
+	}
+	test.ok(test.name)
+}
+
 test.estimate.mcmc.with.suppl.data <- function() {
 	sim.dir <- tempfile()
    	# run MCMC

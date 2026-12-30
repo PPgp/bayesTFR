@@ -70,6 +70,7 @@ tfr.stat.set.all <- function(sim.dir, country, values, years=NULL, burnin = 0, t
                                subdir = "predictions", stat = "median")
 # sets a shift for both, estimation and projections
 {
+  if(anyNA(values)) stop("Argument 'values' must not contain missing values.")
   mcmc.set <- get.tfr.mcmc(sim.dir)
   meta <- mcmc.set$meta
   country.obj <- get.country.object(country, meta=meta)
