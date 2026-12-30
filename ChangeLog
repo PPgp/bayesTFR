@@ -32,6 +32,14 @@ constant in some chains only. Such parameters are reported and considered as not
 Previously, a chain with all parameters constant was silently ignored. If chains are too 
 short, the error message gives the minimum length needed (thanks to Sam Clark).
 
+Fixed bug in run.tfr.mcmc where all runs with parallel=TRUE and no seed used the same 
+random numbers. Such runs now differ from each other; they can be reproduced by calling 
+set.seed() beforehand. Runs with a seed are not affected (thanks to Sam Clark).
+
+New argument seed in continue.tfr.mcmc, continue.tfr3.mcmc and run.tfr.mcmc.extra. The state 
+of the random number generator stored with each chain (rng.state) is now updated during 
+the simulation; previously it was the initial state (thanks to Sam Clark).
+
 7.4-7 (2026-09-24)
 -----
 tfr.map and write.projection.summary() can use the user-defined function 

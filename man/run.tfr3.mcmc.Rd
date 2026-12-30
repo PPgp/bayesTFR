@@ -27,7 +27,7 @@ run.tfr3.mcmc(sim.dir, nr.chains = 3, iter = 50000, thin = 10,
         
 continue.tfr3.mcmc(sim.dir, iter, chain.ids=NULL, 
     parallel = FALSE, nr.nodes = NULL, auto.conf = NULL,
-    verbose=FALSE, verbose.iter = 1000, \dots)
+    verbose=FALSE, verbose.iter = 1000, seed = NULL, \dots)
 }
 
 \arguments{
@@ -43,7 +43,7 @@ continue.tfr3.mcmc(sim.dir, iter, chain.ids=NULL,
   \item{mu.ini, rho.ini, sigma.mu.ini, sigma.rho.ini, sigma.eps.ini}{Initial value(s) of the parameters. It can be a single value or an array of the size \code{nr.chains}.  By default, if \code{nr.chains} is 1, it is the middle point of the corresponding range. Otherwise, it is uniformly randomly distributed within the range.
 }
   \item{mu.ini.range, rho.ini.range, sigma.mu.ini.range, sigma.rho.ini.range, sigma.eps.ini.range}{Min and max for the initial values.}
-  \item{seed}{Seed of the random number generator. If \code{NULL} no seed is set.}
+  \item{seed}{Seed of the random number generator. If \code{NULL} no seed is set. When continuing a simulation, the random number generator is not restored to its state from the end of the previous run, thus set \code{seed} (to a different value than in the previous run) if the continuation should be reproducible. If \code{iter} is \sQuote{auto}, the seed is set only once, at the beginning.}
   \item{parallel}{Logical determining if the simulation should run multiple chains in parallel. If it is \code{TRUE}, the package \pkg{\link[snowFT]{snowFT}} is required.}
   \item{nr.nodes}{Relevant only if \code{parallel} is \code{TRUE}. It gives the number of nodes for running the simulation in parallel.}
   \item{compression.type}{One of \sQuote{None}, \sQuote{gz}, \sQuote{xz}, \sQuote{bz}, determining type of a compression of the MCMC files. Important: Do not use this option for a long MCMC simulation as this tends to cause very long run times due to slow reading!}

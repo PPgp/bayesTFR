@@ -1264,3 +1264,90 @@ test.diagnostics.constant.parameters <- function() {
     test.ok(test.name)
     unlink(sim.dir, recursive=TRUE)
 }
+
+test.random.seed <- function() {
+    # Unseeded parallel runs (issue #17), seed when continuing MCMCs and the stored RNG state (issue #16)
+    test.name <- 'random seed'
+    start.test(test.name)
+    # loading snow draws a random number, so do it before any seed is set
+    loadNamespace('snowFT')
+    root <- tempfile()
+    dir.create(root)
+    copy.sim <- function(from) {
+        to <- tempfile(tmpdir=root)
+        dir.create(to)
+        file.copy(list.files(from, full.names=TRUE), to, recursive=TRUE)
+        to
+    }
+    # all values of a parameter from all chains
+    psi <- function(dir) sapply(get.tfr.mcmc(dir)$mcmc.list, function(mc) 
+        scan(file.path(dir, mc$output.dir, 'psi.txt'), quiet=TRUE))
+    mu <- function(dir) sapply(get.tfr3.mcmc(dir)$mcmc.list, function(mc) 
+        scan(file.path(dir, 'phaseIII', mc$output.dir, 'mu.txt'), quiet=TRUE))
+    
+    # parallel runs without a seed depend on the state of the main process
+    run <- function(s, ...) {
+        dir <- tempfile(tmpdir=root)
+        set.seed(s)
+        run.tfr.mcmc(nr.chains=2, iter=5, output.dir=dir, parallel=TRUE, ...)
+        psi(dir)
+    }
+    r1 <- run(1)
+    stopifnot(identical(r1, run(1)), !any(r1[-1,] == run(2)[-1,]))
+    stopifnot(identical(run(1, seed=5), run(2, seed=5)))
+    
+    # continuing phase II and phase III
+    sim.dir <- file.path(root, 'sim')
+    run.tfr.mcmc(nr.chains=2, iter=5, output.dir=sim.dir, seed=1)
+    run.tfr3.mcmc(sim.dir, nr.chains=2, iter=5, thin=1, seed=1)
+    cont2 <- function(dir, iter=5, ...) {continue.tfr.mcmc(iter=iter, output.dir=dir, ...); psi(dir)}
+    cont3 <- function(dir, iter=5, ...) {continue.tfr3.mcmc(dir, iter=iter, ...); mu(dir)}
+    auto.conf <- list(max.loops=2, iter.incr=5, thin=1, burnin=0) # never converges in this few iterations
+    for (cont in list(cont2, cont3)) {
+        for (parallel in c(FALSE, TRUE)) {
+            go <- function(caller.seed, ..., dir=copy.sim(sim.dir)) {
+                set.seed(caller.seed)
+                cont(dir, parallel=parallel, ...)
+            }
+            s7 <- go(1, seed=7)
+            stopifnot(nrow(s7) == 10, identical(s7, go(2, seed=7)), !identical(s7, go(1, seed=8)))
+            # without a seed it depends on the caller
+            n1 <- go(1)
+            stopifnot(identical(n1, go(1)), !identical(n1, go(2)))
+            # auto run is reproducible but the seed is not re-used in the second loop
+            auto <- go(1, iter='auto', auto.conf=auto.conf, seed=7)
+            stopifnot(nrow(auto) == 15, identical(auto, go(2, iter='auto', auto.conf=auto.conf, seed=7)))
+            dir <- copy.sim(sim.dir)
+            go(1, seed=7, dir=dir)
+            reused <- go(1, seed=7, dir=dir)
+            stopifnot(identical(auto[1:10,], reused[1:10,]), !identical(auto[11:15,], reused[11:15,]))
+        }
+    }
+    
+    # the stored state is the one at the end of the simulation
+    dir <- copy.sim(sim.dir)
+    state <- function(m) m$mcmc.list[[2]]$rng.state
+    old2 <- state(get.tfr.mcmc(dir))
+    continue.tfr.mcmc(iter=5, output.dir=dir, seed=3)
+    stopifnot(identical(state(get.tfr.mcmc(dir)), get('.Random.seed', envir=globalenv())))
+    stopifnot(!identical(state(get.tfr.mcmc(dir)), old2))
+    continue.tfr3.mcmc(dir, iter=5, seed=3)
+    stopifnot(identical(state(get.tfr3.mcmc(dir)), get('.Random.seed', envir=globalenv())))
+    
+    # extra countries
+    extra <- function(caller.seed, ...) {
+        dir <- copy.sim(sim.dir)
+        set.seed(caller.seed)
+        run.tfr.mcmc.extra(sim.dir=dir, countries=903, burnin=0, ...)
+        files <- sort(list.files(dir, pattern='country903\\.txt', recursive=TRUE))
+        stopifnot(length(files) > 0)
+        lapply(file.path(dir, files), readLines)
+    }
+    for (parallel in c(FALSE, TRUE)) {
+        e7 <- extra(1, seed=7, parallel=parallel)
+        stopifnot(identical(e7, extra(2, seed=7, parallel=parallel)), 
+                  !identical(e7, extra(1, seed=8, parallel=parallel)))
+    }
+    test.ok(test.name)
+    unlink(root, recursive=TRUE)
+}

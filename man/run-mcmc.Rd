@@ -46,7 +46,7 @@ run.tfr.mcmc(nr.chains = 3, iter = 62000,
 continue.tfr.mcmc(iter, chain.ids = NULL, 
     output.dir = file.path(getwd(), "bayesTFR.output"), 
     parallel = FALSE, nr.nodes = NULL, auto.conf = NULL,
-    verbose = FALSE, verbose.iter = 10, \dots)
+    verbose = FALSE, verbose.iter = 10, seed = NULL, \dots)
 }
 %- maybe also 'usage' for other objects documented here.
 \arguments{
@@ -107,7 +107,7 @@ continue.tfr.mcmc(iter, chain.ids = NULL,
   \item{iso.unbiased}{Codes of countries for which the vital registration TFR estimates are considered unbiased. Only used if \code{uncertainty = TRUE}. See details below.}
   \item{covariates, cont_covariates}{Categorical and continuous features used in estimating bias and standard deviation if \code{uncertainty = TRUE}. See details below.}
   \item{source.col.name}{If \code{uncertainty} is \code{TRUE} this is a column name within the given covariates that determines the data source. It is used if \code{iso.unbiased} is given to identify the vital registration records.}
-  \item{seed}{Seed of the random number generator. If \code{NULL} no seed is set. It can be used to generate reproducible results.}
+  \item{seed}{Seed of the random number generator. If \code{NULL} no seed is set. It can be used to generate reproducible results. When continuing a simulation, the random number generator is not restored to its state from the end of the previous run, thus set \code{seed} (to a different value than in the previous run) if the continuation should be reproducible. If \code{iter} is \sQuote{auto}, the seed is set only once, at the beginning.}
   \item{parallel}{Logical determining if the simulation should run multiple chains in parallel. If it is \code{TRUE}, the package \pkg{\link[snowFT]{snowFT}} is required. In such a case further arguments can be passed, see description of \dots.}
   \item{nr.nodes}{Relevant only if \code{parallel} is \code{TRUE}. It gives the number of nodes for running the simulation in parallel. By default it equals to the number of chains.}
   \item{save.all.parameters}{If \code{TRUE}, the distortion terms \eqn{\epsilon_{c,t}}{eps_ct} for all \eqn{t} are stored on disk, otherwise not.}

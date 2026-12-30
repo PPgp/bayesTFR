@@ -178,8 +178,9 @@ mcmc3.ini <- function(chain.id, mcmc.meta, iter=100, thin=1, starting.values=NUL
 }
 
 continue.tfr3.mcmc <- function(sim.dir, iter, chain.ids=NULL, parallel=FALSE, nr.nodes=NULL, auto.conf = NULL, 
-								verbose=FALSE, verbose.iter=1000, ...) {
+								verbose=FALSE, verbose.iter=1000, seed = NULL, ...) {
 	mcmc.set <- get.tfr3.mcmc(sim.dir)
+	if(!is.null(seed)) set.seed(seed)
 
 	auto.run <- FALSE
 	if(iter == 'auto') { # defaults for auto-run (includes convergence diagnostics)
@@ -198,7 +199,7 @@ continue.tfr3.mcmc <- function(sim.dir, iter, chain.ids=NULL, parallel=FALSE, nr
 	if (parallel) { # run chains in parallel
 		if(is.null(nr.nodes)) nr.nodes<-length(chain.ids)
 		chain.list <- bDem.performParallel(nr.nodes, chain.ids, mcmc3.continue.chain, 
-						initfun=init.nodes, mcmc.list=mcmc.set$mcmc.list, iter=iter, verbose=verbose, 
+						initfun=init.nodes, seed=seed, mcmc.list=mcmc.set$mcmc.list, iter=iter, verbose=verbose, 
 						verbose.iter=verbose.iter, ...)
 		for (i in 1:length(chain.ids))
 			mcmc.set$mcmc.list[[chain.ids[i]]] <- chain.list[[i]]
@@ -216,6 +217,7 @@ continue.tfr3.mcmc <- function(sim.dir, iter, chain.ids=NULL, parallel=FALSE, nr
 		if(auto.conf$max.loops>1) {
 			for(loop in 2:auto.conf$max.loops) {
 				if(!inherits(diag, "try-error") && has.mcmc.converged(diag)) break
+				# no seed here, otherwise each loop would use the same random numbers
 				mcmc.set <- continue.tfr3.mcmc(sim.dir=sim.dir, iter=auto.conf$iter.incr, nr.nodes=nr.nodes,
 										  parallel=parallel, verbose=verbose, verbose.iter=verbose.iter)
 				diag <- try(tfr3.diagnose(sim.dir=sim.dir, express=TRUE, 

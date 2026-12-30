@@ -30,6 +30,7 @@ if(!cran) {
 	test.run.mcmc.simulation.auto.parallel()
 	test.plot.all()
 	test.reproduce.simulation()
+	test.random.seed()
 	test.subnational.predictions()
 	test.buffer.size()
 	for (wpp in c(2019, 2024)){
