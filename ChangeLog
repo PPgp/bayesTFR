@@ -1,4 +1,4 @@
-7.4-7.9xxx (2026-11-06)
+7.4-7.9xxx (2026-12-30)
 -----
 Imputation of missing values can use the mean (in addition to the default median): 
 set in argument impute.stat = c("median", "mean") in tfr.predict.
