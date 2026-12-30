@@ -1351,3 +1351,46 @@ test.random.seed <- function() {
     test.ok(test.name)
     unlink(root, recursive=TRUE)
 }
+
+test.extra.uses.all.chains <- function() {
+    # Hyperparameters for extra countries are sampled from all chains (issue #18)
+    test.name <- 'sampling hyperparameters for extra countries from all chains'
+    start.test(test.name)
+    ns <- asNamespace('bayesTFR')
+    psi <- function(m, burnin) lapply(m$mcmc.list, function(mc) 
+        get.tfr.parameter.traces(list(mc), 'psi', burnin=burnin)[,1])
+    # run extra countries and check the psi values used in each chain
+    check.extra <- function(sim.dir, burnin, thin=1, stored.thin=1) {
+        chains <- psi(get.tfr.mcmc(sim.dir), burnin)
+        allowed <- lapply(chains, function(x) x[seq(1, length(x), by=max(thin/stored.thin, 1))])
+        used <- list()
+        record <- function(x) used[[length(used)+1]] <<- x
+        suppressMessages(trace('tfr.mcmc.sampling.extra', where=ns, print=FALSE,
+              exit=bquote(.(record)(hyperparameters$psi))))
+        on.exit(suppressMessages(untrace('tfr.mcmc.sampling.extra', where=ns)))
+        run.tfr.mcmc.extra(sim.dir=sim.dir, countries=c(908, 924), burnin=burnin, thin=thin, 
+                           iter=100, seed=1)
+        stopifnot(length(used) == length(chains))
+        for(u in used) {
+            stopifnot(length(u) == 100, all(u %in% unlist(allowed)))
+            for(ch in allowed) stopifnot(any(u %in% ch))
+        }
+    }
+    sim.dir <- tempfile()
+    run.tfr.mcmc(nr.chains=2, iter=20, output.dir=sim.dir, seed=1)
+    check.extra(sim.dir, burnin=10)
+    check.extra(sim.dir, burnin=10, thin=5)
+    # chains of different length
+    continue.tfr.mcmc(iter=10, chain.ids=2, output.dir=sim.dir, seed=1)
+    check.extra(sim.dir, burnin=10)
+    index <- bayesTFR:::get.posterior.index.extra(get.tfr.mcmc(sim.dir)$mcmc.list, burnin=10, thin=5)
+    stopifnot(identical(as.numeric(index), c(1, 6, 11, 16, 21, 26)))
+    unlink(sim.dir, recursive=TRUE)
+    
+    # thinned simulation
+    sim.dir <- tempfile()
+    run.tfr.mcmc(nr.chains=2, iter=40, thin=2, output.dir=sim.dir, seed=1)
+    check.extra(sim.dir, burnin=10, thin=6, stored.thin=2)
+    unlink(sim.dir, recursive=TRUE)
+    test.ok(test.name)
+}

@@ -464,11 +464,7 @@ run.tfr.mcmc.extra <- function(sim.dir=file.path(getwd(), 'bayesTFR.output'),
 		mcmc.set$meta <- meta
 		return(invisible(mcmc.set))
 	}
-	mcthin <- mcmc.set$mcmc.list[[1]]$thin
-	total.iter <- mcmc.set$mcmc.list[[1]]$length - get.thinned.burnin(mcmc.set$mcmc.list[[1]], burnin)
-	thin <- max(thin, mcthin)
-	post.idx <- if (thin > mcthin) unique(round(seq(thin, total.iter, by=thin/mcthin)))
-				else 1:total.iter
+	post.idx <- get.posterior.index.extra(mcmc.set$mcmc.list, burnin=burnin, thin=thin)
 	cntries.to.run <- if(uncertainty) Eini$index else Eini$index_DL
 	if (parallel) { # run chains in parallel
 		if(is.null(nr.nodes)) nr.nodes<-length(chain.ids)
@@ -525,6 +521,21 @@ run.tfr.mcmc.extra <- function(sim.dir=file.path(getwd(), 'bayesTFR.output'),
 	invisible(mcmc.set)
 }
 	
+get.posterior.index.extra <- function(mcmc.list, burnin=0, thin=1) {
+	# Row indices of the hyperparameter traces from which run.tfr.mcmc.extra samples. 
+	# They refer to traces of all chains stacked together, after removing burnin from each chain.
+	# Thinning is applied within each chain. 
+	index <- c()
+	offset <- 0
+	for(mcmc in mcmc.list) {
+		nr.rows <- mcmc$length - get.thinned.burnin(mcmc, burnin)
+		if(nr.rows <= 0) stop('Burnin is larger than the data size.')
+		index <- c(index, offset + unique(round(seq(1, nr.rows, by=max(thin/mcmc$thin, 1)))))
+		offset <- offset + nr.rows
+	}
+	return(index)
+}
+
 mcmc.run.chain.extra <- function(chain.id, mcmc.list, countries, posterior.sample, 
 												iter=NULL, burnin=2000, thin=1, verbose=FALSE, verbose.iter=100, uncertainty=FALSE) {
 	cat('\n\nChain nr.', chain.id, '\n')

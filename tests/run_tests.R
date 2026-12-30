@@ -31,6 +31,7 @@ if(!cran) {
 	test.plot.all()
 	test.reproduce.simulation()
 	test.random.seed()
+	test.extra.uses.all.chains()
 	test.subnational.predictions()
 	test.buffer.size()
 	for (wpp in c(2019, 2024)){

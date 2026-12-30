@@ -40,6 +40,10 @@ New argument seed in continue.tfr.mcmc, continue.tfr3.mcmc and run.tfr.mcmc.extr
 of the random number generator stored with each chain (rng.state) is now updated during 
 the simulation; previously it was the initial state (thanks to Sam Clark).
 
+Fixed bug in run.tfr.mcmc.extra where the hyperparameters for extra countries were sampled 
+from the first chain only. Now they are sampled from all chains, with thin applied within 
+each chain. Results of seeded runs with multiple chains change (thanks to Sam Clark).
+
 7.4-7 (2026-09-24)
 -----
 tfr.map and write.projection.summary() can use the user-defined function 
