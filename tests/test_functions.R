@@ -1476,6 +1476,63 @@ test.run.ar2.phase3.simulation <- function(wpp.year = 2019, momentum = FALSE, mo
     unlink(sim.dir, recursive=TRUE)
 }
 
+test.diagnostics.constant.parameters <- function() {
+    # Parameters constant in some or all chains, and chains that are too short (issue #15)
+    test.name <- 'diagnostics with constant parameters'
+    start.test(test.name)
+    sim.dir <- tempfile()
+    run.tfr.mcmc(iter=650, nr.chains=2, output.dir=sim.dir, seed=1, parallel=TRUE)
+    pars <- c('psi', 'chi', 'sigma0')
+    m <- get.tfr.mcmc(sim.dir, low.memory=FALSE)
+    make.const <- function(m, chain, pars) {
+        for (p in pars) m$mcmc.list[[chain]]$traces[,p] <- m$mcmc.list[[chain]]$traces[1,p]
+        m
+    }
+    get.warning <- function(expr) tryCatch({expr; ''}, warning=function(w) conditionMessage(w))
+    get.error <- function(expr) tryCatch({expr; ''}, error=function(e) conditionMessage(e))
+    rdiag <- function(m, ...) suppressWarnings(
+        tfr.raftery.diag(m, par.names=pars, par.names.cs=NULL, verbose=FALSE, ...))
+    coda.const <- function(m) suppressWarnings(
+        coda.list.mcmc(m, par.names=pars, par.names.cs=NULL, rm.const.pars=TRUE))
+    
+    # no constant parameters
+    full <- rdiag(m)
+    stopifnot(setequal(colnames(full$Nmedian), pars), length(full$stuck.parameters) == 0)
+    # constant in one chain; the remaining parameters are not affected
+    m1 <- make.const(m, 1, 'psi')
+    d <- rdiag(m1)
+    stopifnot(identical(d$stuck.parameters, 'psi'), length(d$constant.parameters) == 0)
+    stopifnot(identical(d$Nmedian, full$Nmedian[,colnames(d$Nmedian)]), ncol(d$Nmedian) == 2)
+    stopifnot(grepl('psi', get.warning(tfr.raftery.diag(m1, par.names=pars, par.names.cs=NULL, verbose=FALSE))))
+    # different parameter constant in each chain; only one parameter left
+    d <- rdiag(make.const(m1, 2, 'chi'))
+    stopifnot(setequal(d$stuck.parameters, c('psi', 'chi')), identical(colnames(d$Nmedian), 'sigma0'))
+    # constant in all chains
+    d <- rdiag(make.const(m1, 2, 'psi'))
+    stopifnot(length(d$stuck.parameters) == 0, identical(d$constant.parameters, 'psi'))
+    # one chain completely stuck
+    m2 <- make.const(m, 1, pars)
+    stopifnot(setequal(rdiag(m2)$stuck.parameters, pars))
+    stopifnot(grepl('No parameters left', get.error(coda.const(m2))))
+    stopifnot(length(coda.const(m1)) == 2, setequal(coda::varnames(coda.const(m1)), c('chi', 'sigma0')))
+    
+    # the whole diagnostics, with one parameter stuck on disk
+    n.res <- function(d) rownames(d$result)[is.na(d$result[,1])]
+    diagnose <- function(...) suppressWarnings(tfr.diagnose(sim.dir, thin=1, verbose=FALSE, ...))
+    stopifnot(length(n.res(diagnose(burnin=0, express=TRUE))) == 0)
+    file <- file.path(sim.dir, 'mc1', 'psi.txt')
+    values <- readLines(file)
+    writeLines(rep(values[1], length(values)), file)
+    d <- diagnose(burnin=0, country.sampling.prop=0.02)
+    stopifnot(identical(n.res(d), 'psi'), !has.mcmc.converged(d))
+    stopifnot(any(grepl('stuck', capture.output(print(summary(d))))))
+    # chains too short
+    msg <- get.error(diagnose(burnin=100, express=TRUE))
+    stopifnot(grepl('too short', msg), grepl('550', msg), grepl('600', msg))
+    test.ok(test.name)
+    unlink(sim.dir, recursive=TRUE)
+}
+
 test.mu.fixed.phase3 <- function(wpp.year = 2019) {
     sim.dir <- tempfile()
     m <- run.tfr.mcmc(iter=5, nr.chains=1, output.dir=sim.dir, wpp.year = wpp.year)
@@ -1599,5 +1656,135 @@ test.truncated.samplers <- function() {
         stopifnot(sum(x == cs[4]) == 0)
         stopifnot(suppressWarnings(ks.test(x, tg.cdf(cs[1], cs[2], cs[3], cs[4]))$p.value) > 0.001)
     }
+    test.ok(test.name)
+}
+
+test.random.seed <- function() {
+    # Unseeded parallel runs (issue #17), seed when continuing MCMCs and the stored RNG state (issue #16)
+    test.name <- 'random seed'
+    start.test(test.name)
+    # loading snow draws a random number, so do it before any seed is set
+    loadNamespace('snowFT')
+    root <- tempfile()
+    dir.create(root)
+    copy.sim <- function(from) {
+        to <- tempfile(tmpdir=root)
+        dir.create(to)
+        file.copy(list.files(from, full.names=TRUE), to, recursive=TRUE)
+        to
+    }
+    # all values of a parameter from all chains
+    psi <- function(dir) sapply(get.tfr.mcmc(dir)$mcmc.list, function(mc) 
+        scan(file.path(dir, mc$output.dir, 'psi.txt'), quiet=TRUE))
+    mu <- function(dir) sapply(get.tfr3.mcmc(dir)$mcmc.list, function(mc) 
+        scan(file.path(dir, 'phaseIII', mc$output.dir, 'mu.txt'), quiet=TRUE))
+    
+    # parallel runs without a seed depend on the state of the main process
+    run <- function(s, ...) {
+        dir <- tempfile(tmpdir=root)
+        set.seed(s)
+        run.tfr.mcmc(nr.chains=2, iter=5, output.dir=dir, parallel=TRUE, ...)
+        psi(dir)
+    }
+    r1 <- run(1)
+    stopifnot(identical(r1, run(1)), !any(r1[-1,] == run(2)[-1,]))
+    stopifnot(identical(run(1, seed=5), run(2, seed=5)))
+    
+    # continuing phase II and phase III
+    sim.dir <- file.path(root, 'sim')
+    run.tfr.mcmc(nr.chains=2, iter=5, output.dir=sim.dir, seed=1)
+    run.tfr3.mcmc(sim.dir, nr.chains=2, iter=5, thin=1, seed=1)
+    cont2 <- function(dir, iter=5, ...) {continue.tfr.mcmc(iter=iter, output.dir=dir, ...); psi(dir)}
+    cont3 <- function(dir, iter=5, ...) {continue.tfr3.mcmc(dir, iter=iter, ...); mu(dir)}
+    auto.conf <- list(max.loops=2, iter.incr=5, thin=1, burnin=0) # never converges in this few iterations
+    for (cont in list(cont2, cont3)) {
+        for (parallel in c(FALSE, TRUE)) {
+            go <- function(caller.seed, ..., dir=copy.sim(sim.dir)) {
+                set.seed(caller.seed)
+                cont(dir, parallel=parallel, ...)
+            }
+            s7 <- go(1, seed=7)
+            stopifnot(nrow(s7) == 10, identical(s7, go(2, seed=7)), !identical(s7, go(1, seed=8)))
+            # without a seed it depends on the caller
+            n1 <- go(1)
+            stopifnot(identical(n1, go(1)), !identical(n1, go(2)))
+            # auto run is reproducible but the seed is not re-used in the second loop
+            auto <- go(1, iter='auto', auto.conf=auto.conf, seed=7)
+            stopifnot(nrow(auto) == 15, identical(auto, go(2, iter='auto', auto.conf=auto.conf, seed=7)))
+            dir <- copy.sim(sim.dir)
+            go(1, seed=7, dir=dir)
+            reused <- go(1, seed=7, dir=dir)
+            stopifnot(identical(auto[1:10,], reused[1:10,]), !identical(auto[11:15,], reused[11:15,]))
+        }
+    }
+    
+    # the stored state is the one at the end of the simulation
+    dir <- copy.sim(sim.dir)
+    state <- function(m) m$mcmc.list[[2]]$rng.state
+    old2 <- state(get.tfr.mcmc(dir))
+    continue.tfr.mcmc(iter=5, output.dir=dir, seed=3)
+    stopifnot(identical(state(get.tfr.mcmc(dir)), get('.Random.seed', envir=globalenv())))
+    stopifnot(!identical(state(get.tfr.mcmc(dir)), old2))
+    continue.tfr3.mcmc(dir, iter=5, seed=3)
+    stopifnot(identical(state(get.tfr3.mcmc(dir)), get('.Random.seed', envir=globalenv())))
+    
+    # extra countries
+    extra <- function(caller.seed, ...) {
+        dir <- copy.sim(sim.dir)
+        set.seed(caller.seed)
+        run.tfr.mcmc.extra(sim.dir=dir, countries=903, burnin=0, ...)
+        files <- sort(list.files(dir, pattern='country903\\.txt', recursive=TRUE))
+        stopifnot(length(files) > 0)
+        lapply(file.path(dir, files), readLines)
+    }
+    for (parallel in c(FALSE, TRUE)) {
+        e7 <- extra(1, seed=7, parallel=parallel)
+        stopifnot(identical(e7, extra(2, seed=7, parallel=parallel)), 
+                  !identical(e7, extra(1, seed=8, parallel=parallel)))
+    }
+    test.ok(test.name)
+    unlink(root, recursive=TRUE)
+}
+
+test.extra.uses.all.chains <- function() {
+    # Hyperparameters for extra countries are sampled from all chains (issue #18)
+    test.name <- 'sampling hyperparameters for extra countries from all chains'
+    start.test(test.name)
+    ns <- asNamespace('bayesTFR')
+    psi <- function(m, burnin) lapply(m$mcmc.list, function(mc) 
+        get.tfr.parameter.traces(list(mc), 'psi', burnin=burnin)[,1])
+    # run extra countries and check the psi values used in each chain
+    check.extra <- function(sim.dir, burnin, thin=1, stored.thin=1) {
+        chains <- psi(get.tfr.mcmc(sim.dir), burnin)
+        allowed <- lapply(chains, function(x) x[seq(1, length(x), by=max(thin/stored.thin, 1))])
+        used <- list()
+        record <- function(x) used[[length(used)+1]] <<- x
+        suppressMessages(trace('tfr.mcmc.sampling.extra', where=ns, print=FALSE,
+              exit=bquote(.(record)(hyperparameters$psi))))
+        on.exit(suppressMessages(untrace('tfr.mcmc.sampling.extra', where=ns)))
+        run.tfr.mcmc.extra(sim.dir=sim.dir, countries=c(908, 924), burnin=burnin, thin=thin, 
+                           iter=100, seed=1)
+        stopifnot(length(used) == length(chains))
+        for(u in used) {
+            stopifnot(length(u) == 100, all(u %in% unlist(allowed)))
+            for(ch in allowed) stopifnot(any(u %in% ch))
+        }
+    }
+    sim.dir <- tempfile()
+    run.tfr.mcmc(nr.chains=2, iter=20, output.dir=sim.dir, seed=1)
+    check.extra(sim.dir, burnin=10)
+    check.extra(sim.dir, burnin=10, thin=5)
+    # chains of different length
+    continue.tfr.mcmc(iter=10, chain.ids=2, output.dir=sim.dir, seed=1)
+    check.extra(sim.dir, burnin=10)
+    index <- bayesTFR:::get.posterior.index.extra(get.tfr.mcmc(sim.dir)$mcmc.list, burnin=10, thin=5)
+    stopifnot(identical(as.numeric(index), c(1, 6, 11, 16, 21, 26)))
+    unlink(sim.dir, recursive=TRUE)
+    
+    # thinned simulation
+    sim.dir <- tempfile()
+    run.tfr.mcmc(nr.chains=2, iter=40, thin=2, output.dir=sim.dir, seed=1)
+    check.extra(sim.dir, burnin=10, thin=6, stored.thin=2)
+    unlink(sim.dir, recursive=TRUE)
     test.ok(test.name)
 }

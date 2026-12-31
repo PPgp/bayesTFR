@@ -7,13 +7,15 @@ tfr.raftery.diag <- function(mcmc=NULL,
 							 country.sampling.prop=1,
 							 verbose=TRUE, ...
 							 ) {
-  is.error <- function(rd) {
-		if(is.null(dim(rd[[1]]$resmatrix))) {
-			print(rd)
-			return(TRUE)
-		}
-		return(FALSE)
+	check.length <- function(mc) {
+		# minimum length required by raftery.diag for r=0.0125, q=0.025 (or 0.975) and s=0.95
+		nmin <- ceiling(0.025*0.975*(qnorm(0.975)/0.0125)^2)
+		if(niter(mc) < nmin) 
+			stop('Chains are too short for the Raftery diagnostics. There are ', niter(mc), 
+				' values per chain (after removing burnin and thinning), but at least ', 
+				nmin, ' are needed.')
 	}
+	stuck.pars <- const.pars <- c()
 	if(verbose) cat('\nComputing Raftery Diagnostics ... this can take a while ...\n')
 	if (is.null(mcmc)) {
 		mcmc.set <- get.tfr.mcmc(sim.dir=sim.dir, low.memory=TRUE)
@@ -34,14 +36,20 @@ tfr.raftery.diag <- function(mcmc=NULL,
 	gui.options <- list()
 	result.025 <- result.975 <- burnin.025 <- burnin.975 <- rd.025<- thin.ind.025 <- thin.ind.975 <- NULL
 	if (!is.null(par.names)) {
-		coda.mc <- coda.list.mcmc(mcmc.set, country=country, rm.const.pars=TRUE, low.memory=TRUE,
+		coda.mc <- coda.list.mcmc(mcmc.set, country=country, low.memory=TRUE,
 						par.names=par.names, par.names.cs=NULL, burnin=burnin, ...
 						)
+		check.length(coda.mc)
+		split <- .split.const.pars(coda.mc)
+		coda.mc <- split$mcmc
+		const.pars <- split$constant
+		stuck.pars <- split$stuck
+	}
+	if (!is.null(par.names) && !is.null(coda.mc)) {
 		gui.options[[gui.option.name.status]] <- 'processing country-independent pars (q=0.025)'
 		unblock.gtk(gui.option.name, gui.options)
 		if(verbose) cat('\t\tProcessing raftery.diag(..., r=0.0125, q=0.025) for country-independent parameters\n')
 		rd.025 <- raftery.diag(coda.mc, r=0.0125, q=0.025)
-		if(is.error(rd.025)) return()
 		for (idx.chain in 1:length(rd.025)) 
 		{
 		  for (par in c('M', 'N', 'I')) 
@@ -55,7 +63,6 @@ tfr.raftery.diag <- function(mcmc=NULL,
 		unblock.gtk(gui.option.name, gui.options)
 		if(verbose) cat('\t\tProcessing raftery.diag(..., r=0.0125, q=0.975) for country-independent parameters\n')
 		rd.975 <- raftery.diag(coda.mc, r=0.0125, q=0.975)
-		if(is.error(rd.975)) return()
 		for (idx.chain in 1:length(rd.975)) 
 		{
 		  for (par in c('M', 'N', 'I')) 
@@ -100,14 +107,19 @@ tfr.raftery.diag <- function(mcmc=NULL,
 			}
 			country.obj <- get.country.object(country.idx, mcmc.set$meta, index=TRUE)
 			coda.mc.cs <- coda.list.mcmc(mcmc.set, country=country.obj$code, 
-									rm.const.pars=TRUE, low.memory=TRUE,
+									low.memory=TRUE,
 									par.names = NULL,
 									par.names.cs=par.names.cs, burnin=burnin, ...
 									)
 			if(verbose) 
 				cat(country.idx, ', ')
+			check.length(coda.mc.cs)
+			split <- .split.const.pars(coda.mc.cs)
+			coda.mc.cs <- split$mcmc
+			const.pars <- c(const.pars, split$constant)
+			stuck.pars <- c(stuck.pars, split$stuck)
+			if(is.null(coda.mc.cs)) next # no parameters left for this country
 			rd.025 <- raftery.diag(coda.mc.cs, r=0.0125, q=0.025)
-			if(is.error(rd.025)) return()
 			for (idx.chain in 1:length(rd.025)) 
 			{
 			  for (par in c('M', 'N', 'I')) 
@@ -120,7 +132,6 @@ tfr.raftery.diag <- function(mcmc=NULL,
 			ncols <- ncol(thin.ind.025)
 			colnames(thin.ind.025)[(ncols-npar+1):ncols] <- rownames(rd.025[[1]]$resmatrix)
 			rd.975 <- raftery.diag(coda.mc.cs, r=0.0125, q=0.975)
-			if(is.error(rd.975)) return()
 			for (idx.chain in 1:length(rd.975)) 
 			{
 			  for (par in c('M', 'N', 'I')) 
@@ -148,6 +159,19 @@ tfr.raftery.diag <- function(mcmc=NULL,
 		}
 		if(verbose) 
 			cat('\n')		
+	}
+	if(length(stuck.pars) > 0)
+		warning('Parameters excluded from the Raftery diagnostics and considered as not converged, ',
+				'because they are constant in some of the chains: ', paste(stuck.pars, collapse=', '))
+	nr.countries <- c(used=length(c.index), total=get.nrest.countries(mcmc.set$meta))
+	if(is.null(rd.025) && length(stuck.pars) > 0) { # no parameters left but some chains are stuck
+		empty <- matrix(numeric(0), nrow=2, ncol=0)
+		return(list(Nmedian=empty, burnin=empty, 
+				not.converged.parameters=list('0.025'=NA, '0.975'=NA),
+				not.converged.inchain.parameters=list('0.025'=NA, '0.975'=NA),
+				N.country.indep=NULL, N.country.spec=NULL, Nmedian.country.spec=empty, 
+				thin.ind=list('0.025'=NULL, '0.975'=NULL, median=NULL),
+				nr.countries=nr.countries, stuck.parameters=stuck.pars, constant.parameters=const.pars))
 	}
 	if(is.null(rd.025)) {
 		if(verbose) cat('\t\tNothing to be done.\n')
@@ -218,10 +242,10 @@ tfr.raftery.diag <- function(mcmc=NULL,
 		}else{notconvinchain[[i]] <- NA}
 	}
 	if (!is.null(par.names)) {
-		N.country.ind <- data.frame(N.country.ind, row.names=1:nrow(N.country.ind))
+		N.country.ind <- data.frame(N.country.ind, row.names=seq_len(nrow(N.country.ind)))
 	} else {N.country.ind <- NULL}
 	if (!is.null(par.names.cs)) {
-		N.country.dep <- data.frame(N.country.dep, row.names=1:nrow(N.country.dep))
+		N.country.dep <- data.frame(N.country.dep, row.names=seq_len(nrow(N.country.dep)))
 	} else {N.country.dep <- NULL}
 	
 	#compute medians over chains
@@ -278,18 +302,20 @@ tfr.raftery.diag <- function(mcmc=NULL,
 				N.country.spec=N.country.dep,
 				Nmedian.country.spec=round(Nmed.cs,0),
 				thin.ind=list('0.025'=thin.ind.025, '0.975'=thin.ind.975, median=thin.ind),
-				nr.countries=c(used=length(c.index), total=get.nrest.countries(mcmc.set$meta))))
+				nr.countries=nr.countries, stuck.parameters=stuck.pars, constant.parameters=const.pars))
 }
 
 process.not.converged.parameters <- function(diag, iter) {
-	diff <-apply(diag$Nmedian, 2, max) - iter
-	posdiff <- diff[diff > 0]
-	not.converged <- names(posdiff)
+	not.converged <- NULL
+	if(ncol(diag$Nmedian) > 0) {
+		diff <-apply(diag$Nmedian, 2, max) - iter
+		posdiff <- diff[diff > 0]
+		not.converged <- names(posdiff)
+	}
 	lnot.converged <- length(not.converged)
 	N <- matrix(0, nrow=lnot.converged, ncol=2, dimnames=list(not.converged,
 					c('Total iterations needed', 'Remaining iterations')))
-	if(lnot.converged == 0) return(N)
-	for (i in 1:2) {
+	if(lnot.converged > 0) for (i in 1:2) {
 		is.contained <- is.element(not.converged, 
 							colnames(diag$Nmedian))
 		parnames <- not.converged[is.contained]
@@ -298,6 +324,11 @@ process.not.converged.parameters <- function(diag, iter) {
 		}
 	}
 	N[,2] <- pmax(N[,1] - iter, 0)
+	# Parameters constant in some chains only are not converged, 
+	# but the number of iterations needed is unknown.
+	if(length(diag$stuck.parameters) > 0)
+		N <- rbind(N, matrix(NA, nrow=length(diag$stuck.parameters), ncol=2, 
+							dimnames=list(diag$stuck.parameters, colnames(N))))
 	return(N)
 }
 	
@@ -322,7 +353,7 @@ process.not.converged.parameters <- function(diag, iter) {
 	raftery.diag.res <- do.call(diag.procedure, 
 								list(mcmc=mcmc.set, par.names=NA, par.names.cs=NULL, thin=thin,
 								burnin=burnin, verbose=verbose))
-	if (is.null(raftery.diag.res)) stop(paste('Problem in', diag.procedure))
+	if (is.null(raftery.diag.res)) stop('Problem in ', diag.procedure, ': all parameters are constant in all chains.')
 	raftery.diag.res.cs <- NULL
 	if(!is.null(country.sampling.prop)) express <- FALSE
 	if(!express &&((!is.null(country.sampling.prop) && (country.sampling.prop>0)) 
@@ -334,7 +365,7 @@ process.not.converged.parameters <- function(diag, iter) {
 								country.sampling.prop=if(is.null(country.sampling.prop)) 1 else country.sampling.prop,
 								verbose=verbose
 								))
-		if (is.null(raftery.diag.res.cs)) stop(paste('Problem in', diag.procedure))
+		if (is.null(raftery.diag.res.cs)) stop('Problem in ', diag.procedure, ': all parameters are constant in all chains.')
 	}
 	status <- c(red=FALSE, green=FALSE)
 	res <- NULL
@@ -346,12 +377,9 @@ process.not.converged.parameters <- function(diag, iter) {
 	if (!is.null(raftery.diag.res.cs)) {
 		res <- rbind(res, process.not.converged.parameters(raftery.diag.res.cs, iter))
 	} 
-	to.run <- 0
-	if(nrow(res) > 0) {
-		max.idx <- which.max(res[,2])
-		to.run <- res[max.idx,2]
-	}
-	if(to.run <= 0) status['green'] <- TRUE
+	to.run <- max(0, res[,2], na.rm=TRUE)
+	is.stuck <- any(is.na(res[,2]))
+	if(to.run <= 0 && !is.stuck) status['green'] <- TRUE
 	else status['red'] <- TRUE
 	nr.countries <- if(!is.null(raftery.diag.res.cs)) raftery.diag.res.cs$nr.countries 
 					else c(used=0, total=get.nrest.countries(mcmc.set$meta))
@@ -471,7 +499,9 @@ tfr.diagnose <- function(sim.dir, thin=80, burnin=2000, express=FALSE,
     ret_list <- list(
       Nmedian = Nmedian, burnin = burnin, not.converged.parameters = not.converged.parameters,
       not.converged.inchain.parameters = not.converged.inchain.parameters, N.country.indep = N.country.indep,
-      N.country.spec = N.country.spec, Nmedian.country.spec = Nmedian.country.spec, thin.ind = thin.ind, nr.countries = nr.countries
+      N.country.spec = N.country.spec, Nmedian.country.spec = Nmedian.country.spec, thin.ind = thin.ind, nr.countries = nr.countries,
+      stuck.parameters = c(list1$stuck.parameters, list2$stuck.parameters),
+      constant.parameters = c(list1$constant.parameters, list2$constant.parameters)
     )
   }
   else if (!is.null(list1)) ret_list <- list1

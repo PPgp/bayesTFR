@@ -16,7 +16,7 @@ run.tfr.mcmc.extra(sim.dir = file.path(getwd(), "bayesTFR.output"),
     use.wpp.data = TRUE, iso.unbiased = NULL, 
     covariates = c('source', 'method'), cont_covariates = NULL, 
     source.col.name = "source", average.gammas.cov = TRUE, 
-    verbose = FALSE, verbose.iter = 100, \dots)
+    verbose = FALSE, verbose.iter = 100, seed = NULL, \dots)
 }
 \arguments{
   \item{sim.dir}{Directory with an existing simulation.}
@@ -52,6 +52,7 @@ Relevant only if \code{parallel} is \code{TRUE}. It gives the number of nodes fo
 \item{average.gammas.cov}{Set this to \code{FALSE} if the processed country has been included in the main simulation. In such a case the proposal gamma covariance matrix is taken from the \code{proposal_cov_gammas_cii} dataset. By default, the matrix is taken as an average from all countries.}
 \item{verbose}{Logical switching log messages on and off.}
 \item{verbose.iter}{Integer determining how often (in number of iterations) log messages are outputted during the estimation.}
+\item{seed}{Seed of the random number generator. If \code{NULL} no seed is set. It can be used to generate reproducible results.}
 \item{\dots}{Additional parameters to be passed to the function \code{\link[snowFT]{performParallel}}, if \code{parallel} is \code{TRUE}.}
 }
 \details{

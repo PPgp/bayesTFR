@@ -56,6 +56,24 @@ and distortions of outliers being overwritten when updating TFR.
 
 Added a guard against Inf if Triangle_c4 hits the upper bound.
 
+Convergence diagnostics (tfr.diagnose, tfr.raftery.diag) do not fail if a parameter is 
+constant in some chains only. Such parameters are reported and considered as not converged. 
+Previously, a chain with all parameters constant was silently ignored. If chains are too 
+short, the error message gives the minimum length needed (thanks to Sam Clark).
+
+Fixed bug in run.tfr.mcmc where all runs with parallel=TRUE and no seed used the same 
+random numbers. Such runs now differ from each other; they can be reproduced by calling 
+set.seed() beforehand. Runs with a seed are not affected (thanks to Sam Clark).
+
+New argument seed in continue.tfr.mcmc, continue.tfr3.mcmc and run.tfr.mcmc.extra. The state 
+of the random number generator stored with each chain (rng.state) is now updated during 
+the simulation; previously it was the initial state (thanks to Sam Clark).
+
+If the MCMC for extra countries cannot be aligned with the parent chains (e.g. if a different 
+number of iterations is given), the hyperparameters are sampled from all chains, with thin 
+applied within each chain. Previously, they were sampled from the first chain only 
+(thanks to Sam Clark).
+
 7.4-7 (2026-09-24)
 -----
 tfr.map and write.projection.summary() can use the user-defined function 

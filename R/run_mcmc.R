@@ -316,8 +316,10 @@ mcmc.run.chain <- function(chain.id, meta, thin=1, iter=100, starting.values=NUL
 }
 	
 continue.tfr.mcmc <- function(iter, chain.ids=NULL, output.dir=file.path(getwd(), 'bayesTFR.output'), 
-								parallel=FALSE, nr.nodes=NULL, auto.conf = NULL, verbose=FALSE, verbose.iter=10, ...) {
+								parallel=FALSE, nr.nodes=NULL, auto.conf = NULL, verbose=FALSE, verbose.iter=10, 
+								seed = NULL, ...) {
 	mcmc.set <- get.tfr.mcmc(output.dir)
+	if(!is.null(seed)) set.seed(seed)
 
 	auto.run <- FALSE
 	if(iter == 'auto') { # defaults for auto-run (includes convergence diagnostics)
@@ -336,7 +338,7 @@ continue.tfr.mcmc <- function(iter, chain.ids=NULL, output.dir=file.path(getwd()
 	if (parallel) { # run chains in parallel
 		if(is.null(nr.nodes)) nr.nodes<-length(chain.ids)
 		chain.list <- bDem.performParallel(nr.nodes, chain.ids, mcmc.continue.chain, 
-						initfun=init.nodes, mcmc.list=mcmc.set$mcmc.list, iter=iter, verbose=verbose, 
+						initfun=init.nodes, seed=seed, mcmc.list=mcmc.set$mcmc.list, iter=iter, verbose=verbose, 
 						verbose.iter=verbose.iter, ...)
 		for (i in 1:length(chain.ids))
 			mcmc.set$mcmc.list[[chain.ids[i]]] <- chain.list[[i]]
@@ -354,6 +356,7 @@ continue.tfr.mcmc <- function(iter, chain.ids=NULL, output.dir=file.path(getwd()
 		if(auto.conf$max.loops>1) {
 			for(loop in 2:auto.conf$max.loops) {
 				if(!inherits(diag, "try-error") && has.mcmc.converged(diag)) break
+				# no seed here, otherwise each loop would use the same random numbers
 				mcmc.set <- continue.tfr.mcmc(iter=auto.conf$iter.incr, output.dir=output.dir, nr.nodes=nr.nodes,
 										  parallel=parallel, verbose=verbose, verbose.iter=verbose.iter, ...)
 				diag <- try(tfr.diagnose(sim.dir=output.dir, keep.thin.mcmc=TRUE, 
@@ -385,8 +388,9 @@ run.tfr.mcmc.extra <- function(sim.dir=file.path(getwd(), 'bayesTFR.output'),
 								my.locations.file = NULL,
 								uncertainty=FALSE, my.tfr.raw.file=NULL, use.wpp.data = TRUE, iso.unbiased=NULL, 
 								covariates=c('source', 'method'), cont_covariates=NULL, source.col.name="source",
-								average.gammas.cov = TRUE, verbose=FALSE, verbose.iter=100, ...) {
+								average.gammas.cov = TRUE, verbose=FALSE, verbose.iter=100, seed = NULL, ...) {
   mcmc.set <- get.tfr.mcmc(sim.dir)
+  if(!is.null(seed)) set.seed(seed)
   meta.old <- mcmc.set$meta
   
   if(is.null(covariates) && is.null(cont_covariates) && uncertainty)
@@ -490,16 +494,13 @@ run.tfr.mcmc.extra <- function(sim.dir=file.path(getwd(), 'bayesTFR.output'),
 	if(is.null(thin.extra)) thin.extra <- if(uncertainty) mcthin else 1
 	if(is.null(iter)) iter <- mcmc.set$mcmc.list[[1]]$length * thin.extra
 	aligned <- all(sapply(mcmc.set$mcmc.list, function(mc) mc$length * thin.extra == iter))
-	total.iter <- mcmc.set$mcmc.list[[1]]$length - get.thinned.burnin(mcmc.set$mcmc.list[[1]], burnin)
-	thin <- max(thin, mcthin)
-	post.idx <- if (thin > mcthin) unique(round(seq(thin, total.iter, by=thin/mcthin)))
-				else 1:total.iter
-	if (!is.null(mcmc.set$mcmc.list[[1]]$rng.state)) .Random.seed <- mcmc.set$mcmc.list[[1]]$rng.state
+	# posterior.sample is only used if the MCMC is not aligned
+	post.idx <- if(aligned) NULL else get.posterior.index.extra(mcmc.set$mcmc.list, burnin=burnin, thin=thin)
 	cntries.to.run <- if(uncertainty) Eini$index else Eini$index_DL
 	if (parallel) { # run chains in parallel
 		if(is.null(nr.nodes)) nr.nodes<-length(chain.ids)
 		chain.list <- bDem.performParallel(nr.nodes, chain.ids, mcmc.run.chain.extra, 
-						initfun=init.nodes, mcmc.list=mcmc.set$mcmc.list, countries=cntries.to.run, 
+						initfun=init.nodes, seed=seed, mcmc.list=mcmc.set$mcmc.list, countries=cntries.to.run, 
 						posterior.sample=post.idx, iter=iter, thin = thin.extra, burnin=burnin, verbose=verbose, verbose.iter=verbose.iter, 
 						uncertainty=uncertainty, aligned=aligned, ...)
 		for (i in 1:length(chain.ids))
@@ -555,6 +556,21 @@ run.tfr.mcmc.extra <- function(sim.dir=file.path(getwd(), 'bayesTFR.output'),
 	invisible(mcmc.set)
 }
 	
+get.posterior.index.extra <- function(mcmc.list, burnin=0, thin=1) {
+	# Row indices of the hyperparameter traces from which run.tfr.mcmc.extra samples. 
+	# They refer to traces of all chains stacked together, after removing burnin from each chain.
+	# Thinning is applied within each chain. 
+	index <- c()
+	offset <- 0
+	for(mcmc in mcmc.list) {
+		nr.rows <- mcmc$length - get.thinned.burnin(mcmc, burnin)
+		if(nr.rows <= 0) stop('Burnin is larger than the data size.')
+		index <- c(index, offset + unique(round(seq(1, nr.rows, by=max(thin/mcmc$thin, 1)))))
+		offset <- offset + nr.rows
+	}
+	return(index)
+}
+
 mcmc.run.chain.extra <- function(chain.id, mcmc.list, countries, posterior.sample, 
 												iter=NULL, burnin=2000, thin=1, verbose=FALSE, verbose.iter=100, uncertainty=FALSE,
 												aligned=FALSE) {
@@ -584,7 +600,10 @@ set.default.cltype <- function() {
 #		snow::setDefaultClusterOptions(type="SOCK")
 }
 
-bDem.performParallel <- function(..., cltype='SOCK') {
+bDem.performParallel <- function(..., seed=NULL, cltype='SOCK') {
 	set.default.cltype()
-	snowFT::performParallel(..., cltype=cltype)
+	# Passing seed=NULL would make snowFT use the same fixed seed in every run. 
+	# If it is missing, the seed is drawn from the random number stream of the main process.
+	if(is.null(seed)) snowFT::performParallel(..., cltype=cltype)
+	else snowFT::performParallel(..., seed=seed, cltype=cltype)
 }

@@ -4,7 +4,6 @@
 #########################################################
 
 tfr.mcmc.sampling <- function(mcmc, thin=1, start.iter=2, verbose=FALSE, verbose.iter=10, uncertainty=FALSE) {
-  if (!is.null(mcmc$rng.state)) .Random.seed <- mcmc$rng.state
     nr_simu <- mcmc$iter
     nr_countries <- mcmc$meta$nr_countries_estimation
     nr_countries_all <- mcmc$meta$nr_countries

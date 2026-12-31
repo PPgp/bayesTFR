@@ -48,6 +48,8 @@ Names of country-specific parameters for which the Raftery diagnostics should be
 }
 \details{
 The Raftery diagnostics is computed for each parameter, using \pkg{coda}'s \code{raftery.diag} with r=0.0125, q=0.025 and q=0.975. Values of \eqn{N} and burnin are taken as the median over chains. For each country-specific parameter, the maximum over all included countries of such medians is taken. 
+
+Parameters that are constant in at least one chain are excluded from the computation. If a parameter is constant in some chains but not in others, i.e. some chains are stuck, a warning is issued and \code{\link{tfr.diagnose}} considers the parameter as not converged. The function stops with an error if the chains (after removing burnin and thinning) are shorter than the minimum required by \code{raftery.diag}.
 }
 \value{
 	List with the components:
@@ -60,6 +62,8 @@ The Raftery diagnostics is computed for each parameter, using \pkg{coda}'s \code
 	\item{Nmedian.country.spec}{2-d array of \eqn{N} values for country-specific parameters containing medians over chains.}
 	\item{thin.ind}{List with elements '0.025', '0.975' and \code{median}. The first two elements are matrices with one row per chain and one column per parameter. They contain values of \code{thin} that makes the MCMC independent, for  q=0.025 and q=0.975, respectively. The \code{median} element is of the same structure as \code{Nmedian}, containing medians ove rows in the two matrices in this list.}
 	\item{nr.countries}{Vector with elements \code{used} (number of countries used in this diagnostics) and \code{total} (number of countries that this \code{mcmc} object was estimated on).}
+	\item{stuck.parameters}{Names of parameters that are constant in some chains but not in others.}
+	\item{constant.parameters}{Names of parameters that are constant in all chains.}
 }
 %\references{
 %% ~put references to the literature/web site here ~
